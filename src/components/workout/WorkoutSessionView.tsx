@@ -15,6 +15,7 @@ import {
 import { motion, AnimatePresence } from "framer-motion";
 import ExerciseGuideModal from "./ExerciseGuideModal";
 import ExerciseReferenceMedia from "./ExerciseReferenceMedia";
+import SyncStatus from "./SyncStatus";
 import { getVariantsFor } from "@/lib/exerciseVariants";
 import { getMuscleGroupForExercise } from "@/lib/exerciseLibrary";
 import { getDayName } from "@/lib/routineNaming";
@@ -288,6 +289,8 @@ const WorkoutSessionView = ({ routine, day, onFinish, onCancel, onAutoSave, edit
             {routine.name} · {savedExercises.size} of {day.exercises.length} logged
           </p>
         </div>
+        {/* Reassurance that a set logged in a dead spot is still safe */}
+        <SyncStatus syncing={false} />
         <span className="shrink-0 px-2.5 py-1 rounded-full bg-muted text-xs font-bold font-mono-display text-muted-foreground">
           {activeCardIndex + 1}/{day.exercises.length}
         </span>

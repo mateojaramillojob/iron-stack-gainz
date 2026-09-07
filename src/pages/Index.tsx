@@ -2,9 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from "react";
 import { Profile, Routine, RoutineDay, WorkoutSession } from "@/lib/types";
 import {
   fetchProfiles, insertProfile, deleteProfileById,
-  fetchRoutinesForProfile, upsertRoutine, deleteRoutineById,
-  fetchSessionsForProfile, upsertSession, deleteSessionById,
-  fetchCustomExercises, insertCustomExercise,
+  fetchRoutinesForProfile, fetchSessionsForProfile, fetchCustomExercises,
 } from "@/lib/supabaseQueries";
 import {
   fetchCredits, calculateSessionCredits, earnCredits, MuscleCredits,
@@ -19,6 +17,8 @@ import ProgressView from "@/components/workout/ProgressView";
 import RecentSessions from "@/components/workout/RecentSessions";
 import AICoachChat from "@/components/workout/AICoachChat";
 import SessionSummary from "@/components/workout/SessionSummary";
+import SyncStatus from "@/components/workout/SyncStatus";
+import { cache, enqueue, flushOutbox, getOutbox } from "@/lib/offline";
 import { Dumbbell, TrendingUp, LogOut, Loader2, Sparkles, User, Brain, Coins, ListChecks } from "lucide-react";
 import { toast } from "sonner";
 
@@ -46,9 +46,16 @@ const Index = () => {
   const [summary, setSummary] = useState<{ open: boolean; session: WorkoutSession | null; credits: number }>({
     open: false, session: null, credits: 0,
   });
+  const [syncing, setSyncing] = useState(false);
 
   useEffect(() => {
-    fetchProfiles().then(setProfiles).catch(console.error).finally(() => setLoading(false));
+    // Show whatever we had last time straight away, then refresh if we can.
+    const cached = cache.getProfiles();
+    if (cached?.length) { setProfiles(cached); setLoading(false); }
+    fetchProfiles()
+      .then((p) => { setProfiles(p); cache.setProfiles(p); })
+      .catch((e) => { if (!cached?.length) console.error(e); })
+      .finally(() => setLoading(false));
   }, []);
 
   const loadCredits = useCallback(async () => {
@@ -59,16 +66,46 @@ const Index = () => {
     } catch (e) { console.error("Failed to load credits:", e); }
   }, [activeProfileId]);
 
+  const syncProfileData = useCallback(async (profileId: string) => {
+    // Push local changes up before pulling down, so a fetch can't clobber
+    // work that hasn't reached the server yet.
+    if (getOutbox().length > 0) {
+      setSyncing(true);
+      await flushOutbox();
+      setSyncing(false);
+    }
+    if (!navigator.onLine) return;
+    try {
+      const [r, s, ce] = await Promise.all([
+        fetchRoutinesForProfile(profileId),
+        fetchSessionsForProfile(profileId),
+        fetchCustomExercises(profileId),
+      ]);
+      setRoutines(r); cache.setRoutines(profileId, r);
+      setSessions(s); cache.setSessions(profileId, s);
+      setCustomExercises(ce); cache.setCustomExercises(profileId, ce);
+    } catch (e) {
+      console.error("Sync failed, staying on cached data:", e);
+    }
+  }, []);
+
   useEffect(() => {
     if (!activeProfileId) { setRoutines([]); setSessions([]); setCredits(null); return; }
     localStorage.setItem("ironstack-active-profile-id", activeProfileId);
-    Promise.all([
-      fetchRoutinesForProfile(activeProfileId),
-      fetchSessionsForProfile(activeProfileId),
-      fetchCustomExercises(activeProfileId),
-    ]).then(([r, s, ce]) => { setRoutines(r); setSessions(s); setCustomExercises(ce); }).catch(console.error);
+    setRoutines(cache.getRoutines(activeProfileId) ?? []);
+    setSessions(cache.getSessions(activeProfileId) ?? []);
+    setCustomExercises(cache.getCustomExercises(activeProfileId) ?? {});
+    syncProfileData(activeProfileId);
     loadCredits();
-  }, [activeProfileId, loadCredits]);
+  }, [activeProfileId, loadCredits, syncProfileData]);
+
+  // Coming back online is the moment to drain the queue.
+  useEffect(() => {
+    if (!activeProfileId) return;
+    const onOnline = () => { syncProfileData(activeProfileId); loadCredits(); };
+    window.addEventListener("online", onOnline);
+    return () => window.removeEventListener("online", onOnline);
+  }, [activeProfileId, syncProfileData, loadCredits]);
 
   const activeProfile = profiles.find((p) => p.id === activeProfileId) || null;
 
@@ -122,57 +159,79 @@ const Index = () => {
     if (activeProfileId === id) { setActiveProfileId(null); localStorage.removeItem("ironstack-active-profile-id"); }
   };
 
+  // Every mutation below updates local state and the cache first, then queues
+  // the change. Queued work is replayed when the connection returns, so the
+  // UI never blocks on the network and nothing is lost in a dead spot.
+  const persistRoutines = (next: Routine[]) => {
+    setRoutines(next);
+    if (activeProfileId) cache.setRoutines(activeProfileId, next);
+  };
+
   const saveRoutine = async (routine: Routine) => {
     if (!activeProfileId) return;
-    await upsertRoutine(activeProfileId, routine);
-    setRoutines((prev) => [...prev, routine]);
+    persistRoutines([...routines, routine]);
+    enqueue({ kind: "routine.upsert", entityId: routine.id, profileId: activeProfileId, routine });
+    await flushOutbox();
   };
 
   const updateRoutine = async (routine: Routine) => {
     if (!activeProfileId) return;
-    await upsertRoutine(activeProfileId, routine);
-    setRoutines((prev) => prev.map((r) => (r.id === routine.id ? routine : r)));
+    persistRoutines(routines.map((r) => (r.id === routine.id ? routine : r)));
+    enqueue({ kind: "routine.upsert", entityId: routine.id, profileId: activeProfileId, routine });
+    await flushOutbox();
   };
 
   const deleteRoutine = async (id: string) => {
-    await deleteRoutineById(id);
-    setRoutines((prev) => prev.filter((r) => r.id !== id));
+    persistRoutines(routines.filter((r) => r.id !== id));
+    enqueue({ kind: "routine.delete", entityId: id });
+    await flushOutbox();
+  };
+
+  const mergeSession = (session: WorkoutSession) => {
+    const next = sessions.some((s) => s.id === session.id)
+      ? sessions.map((s) => (s.id === session.id ? session : s))
+      : [session, ...sessions];
+    setSessions(next);
+    if (activeProfileId) cache.setSessions(activeProfileId, next);
+    return next;
   };
 
   const finishSession = async (session: WorkoutSession, hasPR: boolean) => {
     if (!activeProfileId) return;
-    await upsertSession(activeProfileId, session);
-    setSessions((prev) => {
-      const exists = prev.find((s) => s.id === session.id);
-      if (exists) return prev.map((s) => (s.id === session.id ? session : s));
-      return [session, ...prev];
-    });
+    const next = mergeSession(session);
+    enqueue({ kind: "session.upsert", entityId: session.id, profileId: activeProfileId, session });
     setActiveSession(null);
 
-    const { total } = calculateSessionCredits(session, sessions, hasPR);
-    await earnCredits(activeProfileId, total, "session_complete", `Completed ${session.routineName} - ${session.dayLabel}`);
-    setCredits(await fetchCredits(activeProfileId));
+    // The summary is computed locally, so it works with no signal.
+    const { total } = calculateSessionCredits(session, next, hasPR);
     setSummary({ open: true, session, credits: total });
+
+    // Credits live server-side; skip silently offline and pick them up later.
+    if (navigator.onLine) {
+      try {
+        await flushOutbox();
+        await earnCredits(activeProfileId, total, "session_complete", `Completed ${session.routineName} - ${session.dayLabel}`);
+        setCredits(await fetchCredits(activeProfileId));
+      } catch (e) {
+        console.error("Credits will sync later:", e);
+      }
+    }
   };
 
   const autoSaveSession = async (session: WorkoutSession) => {
     if (!activeProfileId) return;
-    try {
-      await upsertSession(activeProfileId, session);
-      setSessions((prev) => {
-        const exists = prev.find((s) => s.id === session.id);
-        if (exists) return prev.map((s) => (s.id === session.id ? session : s));
-        return [session, ...prev];
-      });
-    } catch (e) {
-      console.error("Auto-save failed:", e);
-    }
+    mergeSession(session);
+    enqueue({ kind: "session.upsert", entityId: session.id, profileId: activeProfileId, session });
+    await flushOutbox();
   };
 
   const deleteSession = async (sessionId: string) => {
-    await deleteSessionById(sessionId);
-    setSessions((prev) => prev.filter((s) => s.id !== sessionId));
-    toast.success("Session deleted");
+    const next = sessions.filter((s) => s.id !== sessionId);
+    setSessions(next);
+    if (activeProfileId) cache.setSessions(activeProfileId, next);
+    enqueue({ kind: "session.delete", entityId: sessionId });
+    await flushOutbox();
+    toast.success(navigator.onLine ? "Session deleted" : "Deleted — will sync when online");
   };
 
   const editSession = (session: WorkoutSession) => {
@@ -183,11 +242,15 @@ const Index = () => {
 
   const handleAddCustomExercise = async (muscleGroup: string, exerciseName: string) => {
     if (!activeProfileId) return;
-    await insertCustomExercise(activeProfileId, muscleGroup, exerciseName);
-    setCustomExercises((prev) => ({
-      ...prev,
-      [muscleGroup]: [...(prev[muscleGroup] || []), exerciseName],
-    }));
+    const next = { ...customExercises, [muscleGroup]: [...(customExercises[muscleGroup] || []), exerciseName] };
+    setCustomExercises(next);
+    cache.setCustomExercises(activeProfileId, next);
+    enqueue({
+      kind: "customExercise.insert",
+      entityId: `${muscleGroup}:${exerciseName}`,
+      profileId: activeProfileId, muscleGroup, exerciseName,
+    });
+    await flushOutbox();
   };
 
   const handleAIRoutineGenerated = async (routine: Routine) => {
@@ -197,7 +260,9 @@ const Index = () => {
   };
 
   const handleProfileUpdated = (updated: Profile) => {
-    setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+    const next = profiles.map((p) => (p.id === updated.id ? updated : p));
+    setProfiles(next);
+    cache.setProfiles(next);
   };
 
   const previousData2 = useMemo(() => {
@@ -298,6 +363,7 @@ const Index = () => {
             </div>
           </div>
           <div className="flex items-center gap-2">
+            <SyncStatus syncing={syncing} />
             {credits && (
               <div className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-warning/15 border border-warning/30">
                 <Coins size={12} className="text-warning" />
