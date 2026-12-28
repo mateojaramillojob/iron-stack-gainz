@@ -17,9 +17,11 @@ import ProgressView from "@/components/workout/ProgressView";
 import RecentSessions from "@/components/workout/RecentSessions";
 import AICoachChat from "@/components/workout/AICoachChat";
 import SessionSummary from "@/components/workout/SessionSummary";
+import StackMark from "@/components/workout/StackMark";
 import SyncStatus from "@/components/workout/SyncStatus";
+import { getDayName } from "@/lib/routineNaming";
 import { cache, enqueue, flushOutbox, getOutbox } from "@/lib/offline";
-import { Dumbbell, TrendingUp, LogOut, Loader2, Sparkles, User, Brain, Coins, ListChecks } from "lucide-react";
+import { Dumbbell, TrendingUp, Loader2, User, MessageSquare, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 
 type Tab = "train" | "progress" | "coach" | "profile";
@@ -231,7 +233,7 @@ const Index = () => {
     if (activeProfileId) cache.setSessions(activeProfileId, next);
     enqueue({ kind: "session.delete", entityId: sessionId });
     await flushOutbox();
-    toast.success(navigator.onLine ? "Session deleted" : "Deleted — will sync when online");
+    toast.success(navigator.onLine ? "Session deleted" : "Deleted. It will sync when you're back online.");
   };
 
   const editSession = (session: WorkoutSession) => {
@@ -256,7 +258,7 @@ const Index = () => {
   const handleAIRoutineGenerated = async (routine: Routine) => {
     await saveRoutine(routine);
     setShowAIBuilder(false);
-    toast.success("AI routine saved!");
+    toast.success("Routine saved");
   };
 
   const handleProfileUpdated = (updated: Profile) => {
@@ -275,6 +277,9 @@ const Index = () => {
     if (!last) return {};
     const map: Record<string, { weight: number; reps: number; series: number }> = {};
     last.exercises.forEach((e) => {
+      // A swapped or since-replaced exercise shares the slot's id but not its
+      // weights, so only carry numbers over when it's the same exercise.
+      if (activeSession.day.exercises.find((x) => x.id === e.exerciseId)?.name !== e.exerciseName) return;
       map[e.exerciseId] = { weight: e.weight, reps: e.reps, series: e.series };
     });
     return map;
@@ -313,7 +318,7 @@ const Index = () => {
   if (loading) {
     return (
       <div className="min-h-screen bg-background flex items-center justify-center">
-        <Loader2 className="animate-spin text-primary" size={32} />
+        <Loader2 className="animate-spin text-muted-foreground" size={32} />
       </div>
     );
   }
@@ -339,6 +344,8 @@ const Index = () => {
         allTimePRs={allTimePRs}
         previousByName={previousByName}
         historyByName={historyByName}
+        customExercises={customExercises}
+        onAddCustomExercise={handleAddCustomExercise}
       />
     );
   }
@@ -348,59 +355,56 @@ const Index = () => {
       onClose={() => setManagingRoutines(false)} customExercises={customExercises} onAddCustomExercise={handleAddCustomExercise} />;
   }
 
+  const upNextDay = getUpNextDay()?.day;
+
+  const switchProfile = () => {
+    setActiveProfileId(null);
+    localStorage.removeItem("ironstack-active-profile-id");
+  };
+
   return (
-    <div className="min-h-screen bg-background pb-24">
-      <div className="max-w-md mx-auto p-4">
-        {/* Header */}
-        <div className="flex items-center justify-between mb-6 pt-2">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-lg bg-primary flex items-center justify-center">
-              <Dumbbell size={20} className="text-primary-foreground" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-black text-foreground tracking-tight leading-none">Iron Stack</h1>
-              <p className="text-xs text-muted-foreground">{activeProfile.emoji} {activeProfile.name}</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
+    <div className="safe-area-top min-h-screen bg-background pb-28">
+      <div className="mx-auto max-w-md px-5">
+        <header className="flex h-14 items-center justify-between gap-3">
+          <h1 className="flex items-center gap-2 text-base font-semibold">
+            <StackMark className="h-5 w-5" />
+            Iron Stack
+          </h1>
+          <div className="flex items-center gap-4">
             <SyncStatus syncing={syncing} />
-            {credits && (
-              <div className="flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-warning/15 border border-warning/30">
-                <Coins size={12} className="text-warning" />
-                <span className="text-xs font-bold text-warning">{credits.balance}</span>
-              </div>
-            )}
-            <button onClick={() => { setActiveProfileId(null); localStorage.removeItem("ironstack-active-profile-id"); }}
-              className="p-2 rounded-lg bg-secondary text-secondary-foreground active:scale-95 transition-transform">
-              <LogOut size={18} />
-            </button>
+            {credits && <p className="text-sm font-semibold">{credits.balance} credits</p>}
           </div>
-        </div>
+        </header>
 
         {/* ── Train Tab ── */}
         {tab === "train" && (() => {
           const upNext = getUpNextDay();
           if (!upNext) {
             return (
-              <div className="rounded-3xl bg-card border border-dashed border-border p-8 text-center">
-                <Dumbbell size={32} className="text-muted-foreground mx-auto mb-3" />
-                <p className="text-sm font-semibold text-foreground mb-1">No routine yet</p>
-                <p className="text-xs text-muted-foreground mb-5">Build one and your next workout shows up here.</p>
+              <div className="pt-8">
+                <h2 className="font-display text-[2.5rem] leading-[1.02]">No workout planned yet</h2>
+                <p className="mt-3 text-base text-muted-foreground">
+                  Answer five questions and get a routine, or put your own together.
+                </p>
                 <button onClick={() => setShowAIBuilder(true)}
-                  className="w-full h-12 rounded-2xl bg-primary text-primary-foreground font-bold text-sm active:scale-[0.98] transition-transform">
-                  Create a routine
+                  className="mt-8 h-14 w-full rounded-lg bg-primary text-lg font-semibold text-primary-foreground active:opacity-80">
+                  Build one for me
+                </button>
+                <button onClick={() => setManagingRoutines(true)}
+                  className="mt-2 h-14 w-full rounded-lg bg-secondary text-lg font-semibold active:bg-border">
+                  {routines.length > 0 ? "Edit my routines" : "Make my own"}
                 </button>
               </div>
             );
           }
           return (
             <NextWorkoutCard
+              key={`${upNext.routine.id}:${upNext.day.id}`}
               routine={upNext.routine}
               day={upNext.day}
               routines={routines}
               previousByName={previousByName}
               onStart={(routine, day) => setActiveSession({ routine, day })}
-              onPickDay={(routine, day) => setActiveSession({ routine, day })}
               onChangeRoutine={changeRoutine}
             />
           );
@@ -411,22 +415,22 @@ const Index = () => {
 
         {/* ── AI Coach Tab ── */}
         {tab === "coach" && activeProfileId && (
-          <div className="fixed inset-0 top-0 bottom-[68px] bg-background z-40">
+          <div className="fixed inset-x-0 top-0 bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-40 bg-background">
             <AICoachChat
               sessions={sessions}
               profileName={activeProfile?.name}
               profileId={activeProfileId}
               credits={credits}
               onCreditsChange={loadCredits}
-              nextDayLabel={getUpNextDay()?.day.label}
-              nextExercises={getUpNextDay()?.day.exercises.map((e) => e.name)}
+              nextDayLabel={upNextDay && getDayName(upNextDay)}
+              nextExercises={upNextDay?.exercises.map((e) => e.name)}
             />
           </div>
         )}
 
         {/* ── Profile Tab ── */}
         {tab === "profile" && (
-          <div className="space-y-4">
+          <div className="space-y-10 pt-4">
             <ProfileView profile={activeProfile} sessions={sessions} onProfileUpdated={handleProfileUpdated} />
 
             <RecentSessions
@@ -437,59 +441,47 @@ const Index = () => {
             />
 
             {/* Routine management lives here, out of the daily training path */}
-            <div className="rounded-3xl bg-card border border-border p-4 space-y-2">
-              <h3 className="text-sm font-bold text-foreground mb-3">Routines</h3>
-              <button onClick={() => setShowAIBuilder(true)}
-                className="w-full flex items-center gap-3 p-3 rounded-2xl bg-muted active:scale-[0.98] transition-transform text-left">
-                <div className="w-10 h-10 shrink-0 rounded-xl bg-primary/15 flex items-center justify-center">
-                  <Sparkles size={18} className="text-primary" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-foreground">Create with AI</p>
-                  <p className="text-[11px] text-muted-foreground">Generate a personalized routine</p>
-                </div>
-              </button>
-              <button onClick={() => setManagingRoutines(true)}
-                className="w-full flex items-center gap-3 p-3 rounded-2xl bg-muted active:scale-[0.98] transition-transform text-left">
-                <div className="w-10 h-10 shrink-0 rounded-xl bg-secondary flex items-center justify-center">
-                  <ListChecks size={18} className="text-secondary-foreground" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-foreground">Manage routines</p>
-                  <p className="text-[11px] text-muted-foreground">
-                    {routines.length} {routines.length === 1 ? "routine" : "routines"} · edit, add or remove
-                  </p>
-                </div>
-              </button>
-            </div>
+            <section>
+              <h3 className="font-display text-xl">Routines and profile</h3>
+              <ul className="mt-3 border-t border-border">
+                {[
+                  { label: "Edit routines", action: () => setManagingRoutines(true) },
+                  { label: "Build a routine for me", action: () => setShowAIBuilder(true) },
+                  { label: "Switch profile", action: switchProfile },
+                ].map(({ label, action }) => (
+                  <li key={label} className="border-b border-border">
+                    <button onClick={action} className="flex h-14 w-full items-center justify-between text-left text-base font-semibold active:bg-muted">
+                      {label}
+                      <ChevronRight size={20} className="text-muted-foreground" aria-hidden="true" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
           </div>
         )}
       </div>
 
-      {/* Bottom Nav — 4 destinations, 56px targets, active state shown by both
-          an accent pill behind the icon and the label weight. */}
-      <nav className="fixed bottom-0 left-0 right-0 bg-card/95 backdrop-blur-lg border-t border-border z-50">
-        <div className="max-w-md mx-auto flex px-2 pt-1.5 pb-2">
+      <nav className="safe-area-bottom fixed inset-x-0 bottom-0 z-50 border-t border-border bg-background">
+        <div className="mx-auto flex max-w-md px-2">
           {([
             { key: "train" as Tab, icon: Dumbbell, label: "Train" },
             { key: "progress" as Tab, icon: TrendingUp, label: "Progress" },
-            { key: "coach" as Tab, icon: Brain, label: "Max" },
+            { key: "coach" as Tab, icon: MessageSquare, label: "Max" },
             { key: "profile" as Tab, icon: User, label: "Profile" },
           ]).map(({ key, icon: Icon, label }) => {
             const active = tab === key;
             return (
               <button
                 key={key}
-                onClick={() => setTab(key)}
+                onClick={() => { setTab(key); window.scrollTo(0, 0); }}
                 aria-current={active ? "page" : undefined}
-                className="flex-1 min-h-[56px] flex flex-col items-center justify-center gap-1 rounded-xl active:scale-95 transition-transform"
+                className={`flex h-[3.75rem] flex-1 flex-col items-center justify-center gap-1 text-xs ${
+                  active ? "font-bold text-foreground" : "font-medium text-muted-foreground"
+                }`}
               >
-                <span className={`flex items-center justify-center h-7 w-12 rounded-full transition-colors ${active ? "bg-primary/15" : ""}`}>
-                  <Icon size={20} className={active ? "text-primary" : "text-muted-foreground"} />
-                </span>
-                <span className={`text-[11px] ${active ? "font-bold text-primary" : "font-medium text-muted-foreground"}`}>
-                  {label}
-                </span>
+                <Icon size={22} strokeWidth={active ? 2.5 : 1.75} aria-hidden="true" />
+                {label}
               </button>
             );
           })}

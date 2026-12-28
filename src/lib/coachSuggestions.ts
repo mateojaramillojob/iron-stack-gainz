@@ -134,7 +134,7 @@ export function buildCoachSuggestions(
   // 5. Always useful, and keeps the list full when data is thin.
   suggestions.push(
     { label: "Review my last 30 days", prompt: "Review my last 30 days of training. What's improving, what's slipping, and what should I focus on next?" },
-    { label: "A machine is taken — swap?", prompt: "If a machine I need is busy, give me a good substitute for each exercise in my current routine." },
+    { label: "A machine is taken. Swap?", prompt: "If a machine I need is busy, give me a good substitute for each exercise in my current routine." },
     { label: "I'm sore today", prompt: "I'm sore today. Should I train through it, and how should I modify my session?" },
   );
 

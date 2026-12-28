@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Routine, WorkoutSession } from "@/lib/types";
 import { format, parseISO } from "date-fns";
-import { Pencil, Trash2, History } from "lucide-react";
+import { Trash2 } from "lucide-react";
 import { getDayName } from "@/lib/routineNaming";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -32,46 +32,29 @@ const RecentSessions = ({ sessions, routines, onEditSession, onDeleteSession }: 
   );
 
   return (
-    <div className="rounded-3xl bg-card border border-border p-4">
-      <div className="flex items-center gap-2 mb-3">
-        <History size={16} className="text-muted-foreground" />
-        <h3 className="text-sm font-bold text-foreground">Recent Sessions</h3>
-      </div>
+    <section>
+      <h3 className="font-display text-xl">Recent sessions</h3>
 
       {recent.length === 0 ? (
-        <p className="text-center text-muted-foreground text-sm py-6">No sessions logged yet.</p>
+        <p className="mt-2 text-muted-foreground">Finish a workout and it shows up here.</p>
       ) : (
-        <div className="space-y-2">
+        <div className="mt-3 border-t border-border">
           {recent.map((session) => (
-            <div key={session.id} className="flex items-center gap-1 p-3 rounded-2xl bg-muted">
-              <button
-                onClick={() => onEditSession?.(session)}
-                className="flex-1 min-w-0 text-left active:scale-[0.98] transition-transform"
-              >
-                <p className="text-sm font-semibold text-foreground truncate">
-                  {nameFor(session)}
-                </p>
-                <p className="text-[11px] text-muted-foreground truncate">
-                  {session.routineName} · {format(parseISO(session.date), "d MMM yyyy")}
+            <div key={session.id} className="flex items-center border-b border-border">
+              <button onClick={() => onEditSession?.(session)} className="min-w-0 flex-1 py-3 text-left active:bg-muted">
+                <p className="truncate text-base font-semibold">{nameFor(session)}</p>
+                <p className="truncate text-sm text-muted-foreground">
+                  {format(parseISO(session.date), "EEE d MMM")}, {session.exercises.length} {session.exercises.length === 1 ? "exercise" : "exercises"}
                 </p>
               </button>
-              {onEditSession && (
-                <button
-                  onClick={() => onEditSession(session)}
-                  aria-label="Edit session"
-                  className="w-10 h-10 shrink-0 flex items-center justify-center rounded-xl text-muted-foreground active:text-primary active:scale-95 transition-transform"
-                >
-                  <Pencil size={15} />
-                </button>
-              )}
               {onDeleteSession && (
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
                     <button
                       aria-label="Delete session"
-                      className="w-10 h-10 shrink-0 flex items-center justify-center rounded-xl text-muted-foreground active:text-destructive active:scale-95 transition-transform"
+                      className="-mr-3 flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground active:text-destructive"
                     >
-                      <Trash2 size={15} />
+                      <Trash2 size={18} />
                     </button>
                   </AlertDialogTrigger>
                   <AlertDialogContent>
@@ -98,7 +81,7 @@ const RecentSessions = ({ sessions, routines, onEditSession, onDeleteSession }: 
           ))}
         </div>
       )}
-    </div>
+    </section>
   );
 };
 

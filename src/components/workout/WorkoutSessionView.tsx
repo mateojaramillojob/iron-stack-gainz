@@ -1,23 +1,16 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { RoutineDay, ExerciseLog, WorkoutSession, Routine } from "@/lib/types";
 import { calculateSessionVolume } from "@/lib/calculations";
-import { Check, X, ChevronLeft, ChevronRight, ChevronDown, Info, Trophy, Shuffle, RotateCcw } from "lucide-react";
+import { Check, Minus, Plus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, MotionConfig } from "framer-motion";
 import ExerciseGuideModal from "./ExerciseGuideModal";
 import ExerciseReferenceMedia from "./ExerciseReferenceMedia";
+import ExerciseSelector from "./ExerciseSelector";
+import ExerciseThumb from "./ExerciseThumb";
 import SyncStatus from "./SyncStatus";
-import { getVariantsFor } from "@/lib/exerciseVariants";
-import { getMuscleGroupForExercise } from "@/lib/exerciseLibrary";
+import { getGroupForAnyExercise } from "@/lib/exerciseVariants";
 import { getDayName } from "@/lib/routineNaming";
 
 interface PreviousExerciseData {
@@ -47,6 +40,8 @@ interface WorkoutSessionViewProps {
   allTimePRs?: AllTimePRData;
   previousByName?: PreviousByNameData;
   historyByName?: HistoryByNameData;
+  customExercises?: Record<string, string[]>;
+  onAddCustomExercise?: (muscleGroup: string, exerciseName: string) => void;
 }
 
 const WEIGHT_OPTIONS = Array.from({ length: 80 }, (_, i) => (i + 1) * 2.5);
@@ -66,13 +61,15 @@ const formatHistoryDate = (iso: string) => {
 
 interface StepperInputProps {
   label: string;
+  unit?: string;
   value: number;
   onChange: (value: number) => void;
   options: number[];
   step: number;
+  large?: boolean;
 }
 
-const StepperInput = ({ label, value, onChange, options, step }: StepperInputProps) => {
+const StepperInput = ({ label, unit, value, onChange, options, step, large }: StepperInputProps) => {
   const [open, setOpen] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -83,61 +80,51 @@ const StepperInput = ({ label, value, onChange, options, step }: StepperInputPro
   }, [open]);
 
   const round = (n: number) => Math.round(n * 100) / 100;
+  const height = large ? "h-16" : "h-14";
+  const nudge = cn("flex shrink-0 items-center justify-center active:bg-muted", height, large ? "w-16" : "w-11");
 
   return (
-    <div className="flex-1">
-      <label className="text-[10px] text-muted-foreground font-semibold uppercase tracking-wider block mb-1 text-center">{label}</label>
-      <div className="flex items-center gap-1">
-        <button
-          type="button"
-          onClick={() => onChange(round(Math.max(0, value - step)))}
-          aria-label={`Decrease ${label}`}
-          className="w-9 h-12 shrink-0 rounded-lg bg-muted/70 text-foreground text-lg font-bold active:scale-95 transition-transform"
-        >
-          −
-        </button>
-        <Popover open={open} onOpenChange={setOpen}>
-          <PopoverTrigger asChild>
-            <button
-              type="button"
-              className="flex-1 min-w-0 h-12 text-center text-lg font-bold rounded-lg bg-muted/50 border border-border text-foreground active:bg-muted transition-colors"
-            >
-              {value || 0}
-            </button>
-          </PopoverTrigger>
-          <PopoverContent className="w-20 p-1 max-h-64 overflow-y-auto" align="center">
-            <div ref={listRef}>
-              {options.map((opt) => (
-                <button
-                  key={opt}
-                  type="button"
-                  data-selected={opt === value}
-                  onClick={() => { onChange(opt); setOpen(false); }}
-                  className={cn(
-                    "w-full text-center py-2 rounded-md text-sm font-semibold transition-colors",
-                    opt === value ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted"
-                  )}
-                >
-                  {opt}
-                </button>
-              ))}
-            </div>
-          </PopoverContent>
-        </Popover>
-        <button
-          type="button"
-          onClick={() => onChange(round(value + step))}
-          aria-label={`Increase ${label}`}
-          className="w-9 h-12 shrink-0 rounded-lg bg-muted/70 text-foreground text-lg font-bold active:scale-95 transition-transform"
-        >
-          +
-        </button>
-      </div>
+    <div role="group" aria-label={label} className="flex min-w-0 flex-1 items-center rounded-lg border border-input bg-card">
+      <button type="button" onClick={() => onChange(round(Math.max(0, value - step)))}
+        aria-label={`Decrease ${label}`} className={cn(nudge, "rounded-l-lg")}>
+        <Minus size={large ? 24 : 20} />
+      </button>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button type="button" aria-label={`${label}: ${value}${unit ? ` ${unit}` : ""}. Choose a value`}
+            className={cn("min-w-0 flex-1 whitespace-nowrap text-center active:bg-muted", height)}>
+            <span className={large ? "font-display text-[2rem] leading-none" : "text-xl font-semibold"}>{value || 0}</span>
+            <span className="ml-1 text-sm text-muted-foreground">{unit ?? label.toLowerCase()}</span>
+          </button>
+        </PopoverTrigger>
+        <PopoverContent className="max-h-64 w-24 overflow-y-auto p-1" align="center">
+          <div ref={listRef}>
+            {options.map((opt) => (
+              <button
+                key={opt}
+                type="button"
+                data-selected={opt === value}
+                onClick={() => { onChange(opt); setOpen(false); }}
+                className={cn(
+                  "h-11 w-full rounded-md text-center text-base font-semibold",
+                  opt === value ? "bg-primary text-primary-foreground" : "active:bg-muted"
+                )}
+              >
+                {opt}
+              </button>
+            ))}
+          </div>
+        </PopoverContent>
+      </Popover>
+      <button type="button" onClick={() => onChange(round(value + step))}
+        aria-label={`Increase ${label}`} className={cn(nudge, "rounded-r-lg")}>
+        <Plus size={large ? 24 : 20} />
+      </button>
     </div>
   );
 };
 
-const WorkoutSessionView = ({ routine, day, onFinish, onCancel, onAutoSave, editSession, previousData, allTimePRs, previousByName, historyByName }: WorkoutSessionViewProps) => {
+const WorkoutSessionView = ({ routine, day, onFinish, onCancel, onAutoSave, editSession, previousData, allTimePRs, previousByName, historyByName, customExercises, onAddCustomExercise }: WorkoutSessionViewProps) => {
   const sessionDate = useRef(editSession ? new Date(editSession.date) : new Date()).current;
   const [logs, setLogs] = useState<Record<string, { weight: string; reps: string; series: string }>>(
     editSession
@@ -166,7 +153,13 @@ const WorkoutSessionView = ({ routine, day, onFinish, onCancel, onAutoSave, edit
   const [showGuide, setShowGuide] = useState<string | null>(null);
   // Per-exercise variant overrides (exerciseId -> chosen variant name).
   // Only affects the current session; does not mutate the routine template.
-  const [variantOverrides, setVariantOverrides] = useState<Record<string, string>>({});
+  // Reopening a past session restores its swaps, otherwise autosave would
+  // rename the logged exercise back to the planned one.
+  const [variantOverrides, setVariantOverrides] = useState<Record<string, string>>(() =>
+    Object.fromEntries((editSession?.exercises ?? []).map((e) => [e.exerciseId, e.exerciseName]))
+  );
+  const [swapping, setSwapping] = useState(false);
+  const stripRef = useRef<HTMLDivElement>(null);
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sessionId = useRef(editSession?.id || crypto.randomUUID());
 
@@ -224,20 +217,23 @@ const WorkoutSessionView = ({ routine, day, onFinish, onCancel, onAutoSave, edit
   const goNext = () => setActiveCardIndex((i) => Math.min(i + 1, day.exercises.length - 1));
   const goPrev = () => setActiveCardIndex((i) => Math.max(i - 1, 0));
 
-  const nextEx = day.exercises[activeCardIndex + 1];
+  // Keep the current exercise in view in the strip.
+  useEffect(() => {
+    stripRef.current?.children[activeCardIndex]?.scrollIntoView({ behavior: "smooth", block: "nearest", inline: "center" });
+  }, [activeCardIndex]);
+
+  const total = day.exercises.length;
   const activeEx = day.exercises[activeCardIndex];
   const activeName = getActiveName(activeEx);
   const activeLog = logs[activeEx.id];
   const activeWeight = parseFloat(activeLog.weight) || 0;
   const activePR = allTimePRs?.[activeName] || 0;
-  const isNewPR = activeWeight > activePR && activeWeight > 0;
-  const variantOptions = getVariantsFor(activeName);
-  const isVariant = variantOverrides[activeEx.id] && variantOverrides[activeEx.id] !== activeEx.name;
-
-  // Last session data — prefer name-based lookup when a variant is active or when day-based lookup misses.
-  const lastByName = previousByName?.[activeName];
-  const lastByDay = previousData?.[activeEx.id];
-  const activeLastSession = isVariant ? lastByName : (lastByDay || lastByName);
+  const isNewPR = activePR > 0 && activeWeight > activePR;
+  const isVariant = activeName !== activeEx.name;
+  const isSaved = savedExercises.has(activeEx.id);
+  const allSaved = day.exercises.every((ex) => savedExercises.has(ex.id));
+  const libraryGroup = getGroupForAnyExercise(activeName);
+  const muscleGroup = libraryGroup !== "Other" ? libraryGroup : activeEx.muscleGroup || "Other";
 
   // History is keyed by name so switching variant shows that variant's numbers.
   // When editing a past session, drop entries for the session being edited.
@@ -246,6 +242,7 @@ const WorkoutSessionView = ({ routine, day, onFinish, onCancel, onAutoSave, edit
     .slice(0, 3);
 
   const switchVariant = (newName: string) => {
+    if (newName === activeName) return;
     setVariantOverrides((prev) => ({ ...prev, [activeEx.id]: newName }));
     // Pre-fill weight/reps from the variant's last session if available
     const last = previousByName?.[newName];
@@ -266,271 +263,173 @@ const WorkoutSessionView = ({ routine, day, onFinish, onCancel, onAutoSave, edit
   };
 
   const saveActive = () => {
-    const wasAlreadySaved = savedExercises.has(activeEx.id);
     saveExercise(activeEx.id, activeLog.weight, activeLog.reps, activeLog.series);
     // Logging an exercise almost always means moving on, so advance for them.
-    // Correcting an already-saved entry stays put — they came back on purpose.
-    // The short delay lets the ✓ register before the card slides.
-    if (!wasAlreadySaved && activeCardIndex < day.exercises.length - 1) {
-      setTimeout(() => setActiveCardIndex((i) => Math.min(i + 1, day.exercises.length - 1)), 350);
+    // The short delay lets the check register before the page changes.
+    if (activeCardIndex < total - 1) {
+      setTimeout(() => setActiveCardIndex((i) => Math.min(i + 1, total - 1)), 350);
     }
   };
 
+  // Next one still to do, looking forward first and then wrapping round.
+  const goToNextUnlogged = () => {
+    for (let step = 1; step < total; step++) {
+      const idx = (activeCardIndex + step) % total;
+      if (!savedExercises.has(day.exercises[idx].id)) { setActiveCardIndex(idx); return; }
+    }
+  };
+
+  const setField = (field: "weight" | "reps" | "series") => (v: number) =>
+    setLogs((prev) => ({ ...prev, [activeEx.id]: { ...prev[activeEx.id], [field]: String(v) } }));
+
+  const finishLabel = editSession ? "Save changes" : "Finish workout";
+  // Once logged, edits to the numbers are kept automatically, so the button
+  // moves on to whatever comes next instead of asking to save again.
+  const primary = !isSaved
+    ? { label: "Log exercise", action: saveActive }
+    : allSaved
+      ? { label: finishLabel, action: finishSession }
+      : { label: "Next exercise", action: goToNextUnlogged };
+
   return (
-    // Fixed-height column: header and action bar are pinned, and the middle
-    // section centres its content so leftover space is shared above and below
-    // instead of collecting as one dead gap above the inputs.
-    <div className="h-[100dvh] bg-background flex flex-col">
-      {/* Header — routine, position in session, and exit */}
-      <div className="shrink-0 max-w-md mx-auto w-full px-4 pt-4 pb-3 flex items-center gap-3">
+    <MotionConfig reducedMotion="user">
+    <div className="safe-area-top flex h-[100dvh] flex-col bg-background">
+      <header className="mx-auto flex w-full max-w-md shrink-0 items-center gap-2 pl-2 pr-5 pt-2">
+        <button onClick={onCancel} aria-label="Close session"
+          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg active:bg-muted">
+          <X size={22} />
+        </button>
         <div className="min-w-0 flex-1">
-          <h2 className="text-lg font-bold text-foreground truncate leading-tight">{getDayName(day)}</h2>
-          <p className="text-xs text-muted-foreground truncate">
-            {routine.name} · {savedExercises.size} of {day.exercises.length} logged
-          </p>
+          <h1 className="truncate text-base font-semibold leading-tight">{getDayName(day)}</h1>
+          <p className="text-sm text-muted-foreground">{savedExercises.size} of {total} logged</p>
         </div>
         {/* Reassurance that a set logged in a dead spot is still safe */}
         <SyncStatus syncing={false} />
-        <span className="shrink-0 px-2.5 py-1 rounded-full bg-muted text-xs font-bold font-mono-display text-muted-foreground">
-          {activeCardIndex + 1}/{day.exercises.length}
-        </span>
-        <button onClick={onCancel} aria-label="Close session"
-          className="shrink-0 w-10 h-10 flex items-center justify-center rounded-xl bg-secondary text-secondary-foreground active:scale-95 transition-transform">
-          <X size={18} />
-        </button>
-      </div>
+        {savedExercises.size > 0 && !(allSaved && isSaved) && (
+          <button onClick={finishSession} className="h-11 shrink-0 rounded-lg px-2 font-semibold underline underline-offset-4 active:bg-muted">
+            {editSession ? "Save" : "Finish"}
+          </button>
+        )}
+      </header>
 
-      {/* Content fills the space between header and action bar */}
-      <div className="flex-1 min-h-0 overflow-y-auto">
-        <div className="min-h-full max-w-md mx-auto w-full px-4 py-2 flex flex-col justify-center">
-          {/* Progress dots */}
-          <div className="flex items-center justify-center gap-1.5 mb-3">
-            {day.exercises.map((ex, idx) => (
+      {/* The whole workout at a glance: tap to jump, in any order */}
+      <nav aria-label="Exercises in this workout" className="mx-auto w-full max-w-md shrink-0">
+        <div ref={stripRef} className="no-scrollbar flex gap-2 overflow-x-auto px-5 py-3">
+          {day.exercises.map((ex, idx) => {
+            const done = savedExercises.has(ex.id);
+            const current = idx === activeCardIndex;
+            return (
               <button key={ex.id} onClick={() => setActiveCardIndex(idx)}
-                aria-label={`Go to exercise ${idx + 1}`}
-                className="h-6 flex items-center">
-                <span className={cn(
-                  "h-2 rounded-full transition-all block",
-                  idx === activeCardIndex ? "w-6 bg-primary" : savedExercises.has(ex.id) ? "w-2 bg-primary/50" : "w-2 bg-border"
-                )} />
+                aria-label={`${getActiveName(ex)}${done ? ", logged" : ""}`}
+                aria-current={current ? "step" : undefined}
+                className={cn("relative shrink-0 rounded-md", current && "ring-2 ring-foreground ring-offset-2 ring-offset-background")}>
+                <ExerciseThumb exerciseName={getActiveName(ex)} className={cn("h-[3.25rem] w-[3.25rem]", done && "opacity-40")} />
+                {done && <Check size={24} strokeWidth={3} className="absolute inset-0 m-auto" aria-hidden="true" />}
               </button>
-            ))}
-          </div>
-
-          {/* Exercise Card — leads with the big picture, everything else follows below */}
-          <div>
-            <AnimatePresence mode="wait">
-            <motion.div
-              key={activeEx.id}
-              initial={{ opacity: 0, x: 60, scale: 0.95 }}
-              animate={{ opacity: 1, x: 0, scale: 1 }}
-              exit={{ opacity: 0, x: -60, scale: 0.95 }}
-              transition={{ type: "spring", stiffness: 300, damping: 30 }}
-              className="w-full"
-            >
-              <div className="bg-card rounded-2xl border border-border p-4 shadow-lg"
-                style={{ borderTopWidth: 4, borderTopColor: activeEx.color || '#10b981' }}>
-                {/* Reference illustration — grows to absorb any leftover height */}
-                <ExerciseReferenceMedia exerciseName={activeName} className="mb-3" />
-
-                {/* Exercise header */}
-                <div className="flex items-start justify-between gap-2 mb-1">
-                  <div className="flex items-center gap-2 min-w-0">
-                    {savedExercises.has(activeEx.id) && <Check size={18} className="text-primary shrink-0" />}
-                    <h3 className="text-lg font-bold text-foreground truncate">{activeName}</h3>
-                  </div>
-                  <button onClick={() => setShowGuide(activeName)} aria-label="How to perform"
-                    className="shrink-0 w-9 h-9 flex items-center justify-center rounded-lg bg-muted text-muted-foreground active:text-primary active:scale-95 transition-transform">
-                    <Info size={16} />
-                  </button>
-                </div>
-                <p className="text-xs text-muted-foreground mb-3">
-                  {isVariant ? getMuscleGroupForExercise(activeName) : activeEx.muscleGroup} · Default: {activeEx.defaultReps || 10} reps × {activeEx.defaultSets || 3} sets
-                </p>
-
-                {/* Swapping to a variant is an explicit, labelled action, and it
-                    says what you swapped away from so it's easy to undo. */}
-                {variantOptions.length > 0 && (
-                  <div className="flex items-center gap-2 mb-3">
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <button className={cn(
-                          "flex items-center gap-1.5 h-9 px-3 rounded-lg text-xs font-bold active:scale-95 transition-transform",
-                          isVariant ? "bg-primary/15 text-primary" : "bg-muted text-foreground"
-                        )}>
-                          <Shuffle size={13} />
-                          {isVariant ? "Swapped" : "Swap exercise"}
-                          <ChevronDown size={13} className="opacity-60" />
-                        </button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start" className="w-64">
-                        <DropdownMenuLabel className="text-xs">Do a different exercise instead</DropdownMenuLabel>
-                        <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                          onClick={() => switchVariant(activeEx.name)}
-                          className={cn("gap-2", !isVariant && "font-bold text-primary")}
-                        >
-                          {activeEx.name}
-                          <span className="ml-auto text-[10px] text-muted-foreground">
-                            {isVariant ? "original" : "current"}
-                          </span>
-                        </DropdownMenuItem>
-                        {variantOptions.map((v) => (
-                          <DropdownMenuItem
-                            key={v}
-                            onClick={() => switchVariant(v)}
-                            className={cn("gap-2", v === activeName && "font-bold text-primary")}
-                          >
-                            {v}
-                            {v === activeName && (
-                              <span className="ml-auto text-[10px] text-muted-foreground">current</span>
-                            )}
-                          </DropdownMenuItem>
-                        ))}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-
-                    {isVariant && (
-                      <button
-                        onClick={() => switchVariant(activeEx.name)}
-                        className="flex items-center gap-1.5 h-9 px-3 rounded-lg bg-muted text-muted-foreground text-xs font-semibold min-w-0 active:scale-95 transition-transform"
-                      >
-                        <RotateCcw size={12} className="shrink-0" />
-                        <span className="truncate">Back to {activeEx.name}</span>
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {/* Compact stats strip — PR and this session's running volume */}
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                  {activePR > 0 && (
-                    <span className={cn(
-                      "flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap shrink-0",
-                      isNewPR ? "bg-warning/20 text-warning" : "bg-warning/10 text-warning/80"
-                    )}>
-                      <Trophy size={11} /> {isNewPR ? `NEW PR ${activeWeight}kg` : `PR ${activePR}kg`}
-                    </span>
-                  )}
-                  <span className="px-2.5 py-1 rounded-full bg-muted text-muted-foreground text-[11px] font-semibold whitespace-nowrap shrink-0">
-                    Vol {((parseFloat(activeLog.weight) || 0) * (parseInt(activeLog.reps) || 0) * (parseInt(activeLog.series) || 0)).toLocaleString()}kg
-                  </span>
-                </div>
-
-                {/* Recent history — the number you're trying to beat, and the
-                    trend that got you here. Fills the card rather than padding. */}
-                {activeHistory.length > 0 && (
-                  <div className="mt-3 pt-3 border-t border-border">
-                    <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-2">
-                      Last {activeHistory.length === 1 ? "time" : `${activeHistory.length} sessions`}
-                    </p>
-                    <div className="space-y-1.5">
-                      {activeHistory.map((h, i) => (
-                        <div key={`${h.date}-${i}`} className="flex items-center justify-between gap-2">
-                          <span className={cn(
-                            "text-xs shrink-0",
-                            i === 0 ? "text-foreground font-semibold" : "text-muted-foreground"
-                          )}>
-                            {formatHistoryDate(h.date)}
-                          </span>
-                          <span className={cn(
-                            "text-xs font-mono-display whitespace-nowrap",
-                            i === 0 ? "text-foreground font-bold" : "text-muted-foreground"
-                          )}>
-                            {h.weight}kg × {h.reps} × {h.series}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            </motion.div>
-          </AnimatePresence>
-
-          </div>
+            );
+          })}
         </div>
-      </div>
+      </nav>
 
-      {/* ── Bottom action bar: navigation and logging grouped as one block ── */}
-      <div className="shrink-0 bg-card border-t border-border safe-area-bottom">
-        <div className="max-w-md mx-auto px-4 pt-2.5 pb-4">
-          {/* Prev / what's next / Next — sits with the controls, not orphaned */}
-          <div className="flex items-center gap-2 mb-3">
-            <button onClick={goPrev} disabled={activeCardIndex === 0}
-              aria-label="Previous exercise"
-              className="w-11 h-11 shrink-0 flex items-center justify-center rounded-xl bg-muted text-foreground disabled:opacity-30 active:scale-95 transition-transform">
-              <ChevronLeft size={20} />
-            </button>
-            <div className="flex-1 min-w-0 text-center px-1">
-              {nextEx ? (
-                <>
-                  <p className="text-[10px] text-muted-foreground uppercase tracking-wider font-semibold leading-none mb-1">Next up</p>
-                  <p className="text-sm font-bold text-foreground truncate leading-none">{getActiveName(nextEx)}</p>
-                </>
-              ) : (
-                <p className="text-sm font-bold text-foreground leading-none">Last exercise — finish strong 💪</p>
+      <main className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={activeEx.id}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.12 }}
+            // Swipe between exercises, same as tapping the strip
+            drag="x"
+            dragDirectionLock
+            dragConstraints={{ left: 0, right: 0 }}
+            dragElastic={0.25}
+            onDragEnd={(_, info) => {
+              if (info.offset.x < -70) goNext();
+              else if (info.offset.x > 70) goPrev();
+            }}
+            className="mx-auto w-full max-w-md pb-5"
+          >
+            <ExerciseReferenceMedia exerciseName={activeName} />
+
+            <div className="px-5 pt-4">
+              <h2 className="font-display text-[1.75rem] leading-[1.1]">{activeName}</h2>
+              <p className="mt-1 text-base text-muted-foreground">
+                {muscleGroup}, target {activeEx.defaultSets || 3} × {activeEx.defaultReps || 10}
+              </p>
+              {isVariant && (
+                <p className="text-base text-muted-foreground">Instead of {activeEx.name}</p>
+              )}
+
+              <div className="mt-3 flex gap-2">
+                <button onClick={() => setSwapping(true)} className="h-11 rounded-lg bg-secondary px-4 text-sm font-semibold active:bg-border">
+                  Swap exercise
+                </button>
+                <button onClick={() => setShowGuide(activeName)} className="h-11 rounded-lg bg-secondary px-4 text-sm font-semibold active:bg-border">
+                  How to do it
+                </button>
+              </div>
+
+              {/* The numbers you're trying to beat */}
+              {(activeHistory.length > 0 || activePR > 0) && (
+                <dl className="mt-5 border-t border-border">
+                  {activePR > 0 && (
+                    <div className="flex items-baseline justify-between border-b border-border py-2.5">
+                      <dt className={cn("font-semibold", isNewPR && "text-signal")}>{isNewPR ? "New best" : "Best"}</dt>
+                      <dd className={cn("font-semibold", isNewPR && "text-signal")}>
+                        {isNewPR ? `${activeWeight} kg, up from ${activePR}` : `${activePR} kg`}
+                      </dd>
+                    </div>
+                  )}
+                  {activeHistory.map((h, i) => (
+                    <div key={`${h.date}-${i}`} className="flex items-baseline justify-between border-b border-border py-2.5">
+                      <dt className="text-muted-foreground">{formatHistoryDate(h.date)}</dt>
+                      <dd>
+                        {h.weight} kg
+                        <span className="ml-3 inline-block w-14 text-right text-muted-foreground">{h.series} × {h.reps}</span>
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
               )}
             </div>
-            <button onClick={goNext} disabled={activeCardIndex === day.exercises.length - 1}
-              aria-label="Next exercise"
-              className="w-11 h-11 shrink-0 flex items-center justify-center rounded-xl bg-muted text-foreground disabled:opacity-30 active:scale-95 transition-transform">
-              <ChevronRight size={20} />
-            </button>
-          </div>
+          </motion.div>
+        </AnimatePresence>
+      </main>
 
-          {/* Stepper inputs — tap +/- to nudge, tap the number to jump to a value */}
-          <div className="flex gap-2 mb-3">
-            <StepperInput
-              label="Weight (kg)"
-              value={parseFloat(activeLog.weight) || 0}
-              step={2.5}
-              options={WEIGHT_OPTIONS}
-              onChange={(v) => setLogs((prev) => ({ ...prev, [activeEx.id]: { ...prev[activeEx.id], weight: String(v) } }))}
-            />
-            <StepperInput
-              label="Reps"
-              value={parseInt(activeLog.reps) || 0}
-              step={1}
-              options={REPS_OPTIONS}
-              onChange={(v) => setLogs((prev) => ({ ...prev, [activeEx.id]: { ...prev[activeEx.id], reps: String(v) } }))}
-            />
-            <StepperInput
-              label="Sets"
-              value={parseInt(activeLog.series) || 0}
-              step={1}
-              options={SETS_OPTIONS}
-              onChange={(v) => setLogs((prev) => ({ ...prev, [activeEx.id]: { ...prev[activeEx.id], series: String(v) } }))}
-            />
-          </div>
-
-          {/* Save / Finish row */}
+      {/* Tap +/- to nudge, tap the number to jump to a value */}
+      <div className="safe-area-bottom shrink-0 border-t border-border">
+        <div className="mx-auto max-w-md space-y-2 px-5 pb-4 pt-3">
+          <StepperInput label="Weight" unit="kg" large value={activeWeight} step={2.5} options={WEIGHT_OPTIONS} onChange={setField("weight")} />
           <div className="flex gap-2">
-            <button
-              onClick={saveActive}
-              className={cn(
-                "flex-1 py-3 rounded-xl font-bold text-sm active:scale-[0.98] transition-all",
-                savedExercises.has(activeEx.id)
-                  ? "bg-primary/20 text-primary border border-primary/30"
-                  : "bg-primary text-primary-foreground"
-              )}
-            >
-              {savedExercises.has(activeEx.id) ? "✓ Update" : "Save Exercise"}
-            </button>
-            {savedExercises.size > 0 && (
-              <button
-                onClick={finishSession}
-                className="px-6 py-3 rounded-xl bg-primary text-primary-foreground font-bold text-sm active:scale-[0.98] transition-transform"
-              >
-                {editSession ? "Save" : "Finish"}
-              </button>
-            )}
+            <StepperInput label="Sets" value={parseInt(activeLog.series) || 0} step={1} options={SETS_OPTIONS} onChange={setField("series")} />
+            <StepperInput label="Reps" value={parseInt(activeLog.reps) || 0} step={1} options={REPS_OPTIONS} onChange={setField("reps")} />
           </div>
+          <button onClick={primary.action}
+            className="h-14 w-full rounded-lg bg-primary text-lg font-semibold text-primary-foreground active:opacity-80">
+            {primary.label}
+          </button>
         </div>
       </div>
 
+      <ExerciseSelector
+        open={swapping}
+        onClose={() => setSwapping(false)}
+        title={`Swap ${activeName}`}
+        replacing={activeName}
+        original={isVariant ? activeEx.name : undefined}
+        initialGroup={muscleGroup === "Other" ? undefined : muscleGroup}
+        detailFor={(name) => {
+          const last = previousByName?.[name];
+          return last ? `Last time ${last.weight} kg, ${last.series} × ${last.reps}` : undefined;
+        }}
+        onSelect={switchVariant}
+        customExercises={customExercises}
+        onAddCustomExercise={onAddCustomExercise}
+      />
       <ExerciseGuideModal exerciseName={showGuide} onClose={() => setShowGuide(null)} />
     </div>
+    </MotionConfig>
   );
 };
 

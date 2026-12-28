@@ -48,13 +48,11 @@ const SyncStatus = ({ syncing }: { syncing: boolean }) => {
     <div
       role="status"
       className={cn(
-        "flex items-center gap-1.5 px-2.5 py-1.5 rounded-full border text-[11px] font-bold whitespace-nowrap",
-        tone === "warning"
-          ? "bg-warning/15 border-warning/30 text-warning"
-          : "bg-primary/15 border-primary/30 text-primary"
+        "flex items-center gap-1.5 whitespace-nowrap text-sm font-medium",
+        tone === "warning" ? "text-warning" : "text-foreground"
       )}
     >
-      <Icon size={12} className={spin ? "animate-spin" : undefined} />
+      <Icon size={16} className={spin ? "animate-spin" : undefined} />
       {text}
     </div>
   );

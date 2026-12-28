@@ -1,6 +1,6 @@
 import MuscleBodyDiagram from "./MuscleBodyDiagram";
 import { getMuscleTargetFor } from "@/lib/exerciseMuscleMap";
-import { getExercisePhoto } from "@/lib/exercisePhotos";
+import { getExerciseImages } from "@/lib/exerciseImages";
 import { cn } from "@/lib/utils";
 
 interface ExerciseReferenceMediaProps {
@@ -8,35 +8,26 @@ interface ExerciseReferenceMediaProps {
   className?: string;
 }
 
-// Matches the light background baked into the reference photos, so a photo
-// letterboxed inside a taller frame still reads as one continuous panel.
-const PHOTO_BG = "#E7E7E7";
-
-// The "how to perform this" visual: a start/end reference photo where we have
-// one, otherwise a body diagram highlighting the muscle the exercise trains.
+// The "how to perform this" visual: start and end positions side by side, with
+// the muscle being trained marked in red on a small body next to them.
 const ExerciseReferenceMedia = ({ exerciseName, className }: ExerciseReferenceMediaProps) => {
-  const photo = getExercisePhoto(exerciseName);
-  const shape = "w-full aspect-[337/128]";
-
-  if (photo) {
-    return (
-      <div
-        className={cn("rounded-xl overflow-hidden border border-border flex items-center justify-center", shape, className)}
-        style={{ backgroundColor: PHOTO_BG }}
-      >
-        <img
-          src={photo}
-          alt={`${exerciseName} — start and end position`}
-          className="w-full h-full object-contain"
-        />
-      </div>
-    );
-  }
-
+  const images = getExerciseImages(exerciseName);
   const { view, muscles } = getMuscleTargetFor(exerciseName);
+
   return (
-    <div className={cn("rounded-xl bg-muted/50 border border-border flex items-center justify-center py-3", shape, className)}>
-      <MuscleBodyDiagram view={view} highlight={muscles} className="h-full" />
+    <div className={cn("flex h-[clamp(7rem,21dvh,11rem)] items-center justify-center gap-3 px-5", className)}>
+      {images.map((src, i) => (
+        <img
+          key={src}
+          src={src}
+          alt={images.length === 1 ? exerciseName : `${exerciseName}, ${i === 0 ? "start" : "end"} position`}
+          draggable={false}
+          className="h-full min-w-0 flex-1 object-contain"
+        />
+      ))}
+      {(muscles.length > 0 || images.length === 0) && (
+        <MuscleBodyDiagram view={view} highlight={muscles} className={cn("shrink-0", images.length > 0 ? "h-[55%]" : "h-full")} />
+      )}
     </div>
   );
 };

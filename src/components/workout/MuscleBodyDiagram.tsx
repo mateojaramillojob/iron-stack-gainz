@@ -1,9 +1,9 @@
 import { ANTERIOR_MUSCLE_POLYGONS, POSTERIOR_MUSCLE_POLYGONS } from "@/lib/muscleBodyMap";
 import { cn } from "@/lib/utils";
 
-const BODY = "#94A3B8";
-const MUSCLE = "#EF4444";
-const SEAM = "#64748B";
+const BODY = "#B9BBBE";
+const MUSCLE = "#C03A20";
+const SEAM = "#EDEDED";
 
 interface MuscleBodyDiagramProps {
   view: "anterior" | "posterior";

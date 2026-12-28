@@ -6,7 +6,6 @@ import {
   startOfWeek, endOfWeek, subWeeks,
   startOfMonth, endOfMonth, subMonths, eachWeekOfInterval, getISOWeek,
 } from "date-fns";
-import { Flame, Trophy, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 type Range = "week" | "month";
@@ -52,7 +51,7 @@ const ProgressView = ({ sessions }: ProgressViewProps) => {
     };
     const currentMax = maxPerExercise(current);
     const prevMax = maxPerExercise(previous);
-    const prs = Object.entries(currentMax).filter(([n, w]) => !prevMax[n] || w > prevMax[n]).length;
+    const prs = Object.entries(currentMax).filter(([n, w]) => prevMax[n] !== undefined && w > prevMax[n]).length;
 
     const targetSessions = range === "week" ? 4 : 16;
     const consistency = Math.min(100, Math.round((current.length / targetSessions) * 100));
@@ -95,27 +94,29 @@ const ProgressView = ({ sessions }: ProgressViewProps) => {
     if (!point) return null;
     return (
       <g transform={`translate(${x},${y})`}>
-        <text textAnchor="middle" dy={12} fill="hsl(240 6% 96%)" fontSize={11} fontWeight={600}>
+        <text textAnchor="middle" dy={12} fill="hsl(var(--foreground))" fontSize={13} fontWeight={600}>
           {point.label}
         </text>
-        <text textAnchor="middle" dy={26} fill="hsl(240 5% 62%)" fontSize={10}>
+        <text textAnchor="middle" dy={28} fill="hsl(var(--muted-foreground))" fontSize={12}>
           {point.sub}
         </text>
       </g>
     );
   };
 
+  const change = Math.round(metrics.change);
+
   return (
-    <div className="space-y-4">
-      {/* Range toggle */}
-      <div className="flex gap-1 bg-muted rounded-2xl p-1">
+    <div>
+      <div className="-mx-5 flex gap-6 border-b border-border px-5">
         {(["week", "month"] as Range[]).map((r) => (
           <button
             key={r}
             onClick={() => setRange(r)}
+            aria-pressed={range === r}
             className={cn(
-              "flex-1 h-11 rounded-xl text-sm font-bold capitalize transition-colors",
-              range === r ? "bg-primary text-primary-foreground" : "text-muted-foreground"
+              "h-11 border-b-2 text-base font-semibold",
+              range === r ? "border-foreground" : "border-transparent text-muted-foreground"
             )}
           >
             This {r}
@@ -123,79 +124,66 @@ const ProgressView = ({ sessions }: ProgressViewProps) => {
         ))}
       </div>
 
-      {/* Headline volume — oversized numeric, the one stat that matters most */}
-      <div className="rounded-3xl bg-card border border-border p-5">
-        <div className="flex items-center justify-between mb-1 gap-2">
-          <div className="min-w-0">
-            <span className="text-xs text-muted-foreground font-semibold uppercase tracking-wider block">Total Volume</span>
-            <span className="text-[11px] text-muted-foreground/70">{periodLabel}</span>
-          </div>
-          {metrics.change !== 0 && (
-            <span className={cn("text-xs font-bold shrink-0", metrics.change > 0 ? "text-primary" : "text-destructive")}>
-              {metrics.change > 0 ? "+" : ""}{metrics.change.toFixed(0)}% vs last {range}
-            </span>
-          )}
-        </div>
-        <p className="text-4xl font-black font-mono-display text-foreground leading-none">
-          {metrics.volume.toLocaleString()}
-          <span className="text-base font-normal text-muted-foreground ml-1.5">kg</span>
+      <h2 className="mt-7 text-base text-muted-foreground">Volume lifted, {periodLabel}</h2>
+      <p className="font-display mt-1 text-[3.25rem] leading-none">
+        {metrics.volume.toLocaleString()}
+        <span className="ml-2 text-xl font-medium tracking-normal text-muted-foreground">kg</span>
+      </p>
+      {/* Neutral on purpose: early in the week this is always below last week */}
+      {change !== 0 && (
+        <p className="mt-2 text-base text-muted-foreground">
+          {Math.abs(change)}% {change > 0 ? "more" : "less"} than all of last {range}
         </p>
+      )}
 
-        {hasData ? (
-          <div className="mt-4 -mx-1">
-            <ResponsiveContainer width="100%" height={150}>
-              <BarChart data={chartData}>
-                <XAxis
-                  dataKey="label"
-                  axisLine={false}
-                  tickLine={false}
-                  interval={0}
-                  height={range === "month" ? 34 : 20}
-                  tick={range === "month"
-                    ? (WeekTick as unknown as React.ReactElement)
-                    : { fill: "hsl(240 5% 62%)", fontSize: 11 }}
-                />
-                <YAxis hide />
-                <Tooltip
-                  cursor={{ fill: "hsl(240 8% 16%)" }}
-                  contentStyle={{
-                    background: "hsl(240 9% 13%)",
-                    border: "1px solid hsl(240 8% 20%)",
-                    borderRadius: 12,
-                    color: "hsl(240 6% 96%)",
-                    fontSize: 12,
-                  }}
-                  formatter={(v: number) => [`${v.toLocaleString()} kg`, "Volume"]}
-                  labelFormatter={(label: string) => {
-                    const p = chartData.find((d) => d.label === label);
-                    return range === "month" && p ? `${label} · week of ${p.sub}` : label;
-                  }}
-                />
-                <Bar dataKey="volume" fill="hsl(152 76% 47%)" radius={[6, 6, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        ) : (
-          <p className="text-center text-muted-foreground text-sm py-10">
-            No sessions this {range} yet — time to train.
-          </p>
-        )}
-      </div>
+      {hasData ? (
+        <div className="mt-8">
+          <ResponsiveContainer width="100%" height={210}>
+            <BarChart data={chartData} margin={{ top: 0, right: 0, bottom: 0, left: 0 }}>
+              <XAxis
+                dataKey="sub"
+                axisLine={{ stroke: "hsl(var(--input))" }}
+                tickLine={false}
+                interval={0}
+                height={38}
+                tick={WeekTick as unknown as React.ReactElement}
+              />
+              <YAxis hide />
+              <Tooltip
+                cursor={{ fill: "hsl(var(--muted))" }}
+                contentStyle={{
+                  background: "hsl(var(--card))",
+                  border: "1px solid hsl(var(--border))",
+                  borderRadius: 8,
+                  color: "hsl(var(--foreground))",
+                  fontSize: 14,
+                }}
+                formatter={(v: number) => [`${v.toLocaleString()} kg`, "Volume"]}
+                labelFormatter={(sub: string) => {
+                  const p = chartData.find((d) => d.sub === sub);
+                  return range === "month" ? `Week of ${sub}` : `${p?.label ?? ""} ${sub}`;
+                }}
+              />
+              <Bar dataKey="volume" fill="hsl(var(--foreground))" maxBarSize={36} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      ) : (
+        <p className="py-16 text-base text-muted-foreground">No workouts logged this {range} yet.</p>
+      )}
 
-      {/* Supporting stats */}
-      <div className="grid grid-cols-3 gap-3">
+      <dl className="mt-8 border-t border-border">
         {[
-          { icon: Flame, label: "Sessions", value: String(metrics.sessions) },
-          { icon: Trophy, label: "PRs", value: String(metrics.prs) },
-          { icon: Zap, label: "Consistency", value: `${metrics.consistency}%` },
-        ].map(({ icon: Icon, label, value }) => (
-          <div key={label} className="rounded-2xl bg-card border border-border p-4 text-center">
-            <Icon size={18} className="text-muted-foreground mx-auto mb-2" />
-            <p className="text-2xl font-black font-mono-display text-foreground leading-none">{value}</p>
-            <p className="text-[11px] text-muted-foreground mt-1.5">{label}</p>
+          { label: "Workouts", value: String(metrics.sessions) },
+          { label: `Lifts up on last ${range}`, value: String(metrics.prs) },
+          { label: `Of your ${range === "week" ? "4 a week" : "16 a month"} target`, value: `${metrics.consistency}%` },
+        ].map(({ label, value }) => (
+          <div key={label} className="flex items-baseline justify-between border-b border-border py-3">
+            <dt className="text-base text-muted-foreground">{label}</dt>
+            <dd className="text-xl font-semibold">{value}</dd>
           </div>
         ))}
-      </div>
+      </dl>
     </div>
   );
 };

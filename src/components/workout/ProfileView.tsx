@@ -2,7 +2,6 @@ import { useState, useEffect, useMemo } from "react";
 import { Profile, WorkoutSession } from "@/lib/types";
 import { supabase } from "@/integrations/supabase/client";
 import { parseISO, startOfWeek, differenceInCalendarWeeks, format } from "date-fns";
-import { Target, Pencil, Check, X, Dumbbell, Layers, Flame, CalendarDays, Ruler, Plus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 
@@ -132,190 +131,127 @@ const ProfileView = ({ profile, sessions, onProfileUpdated }: ProfileViewProps) 
       .slice(0, 4);
   }, [sessions, bodyweight]);
 
-  return (
-    <div className="space-y-4">
-      {/* ── Identity ── */}
-      <div className="rounded-3xl bg-card border border-border p-4">
-        <div className="flex items-center gap-3">
-          <div className="w-14 h-14 shrink-0 rounded-2xl bg-muted flex items-center justify-center text-3xl">
-            {profile.emoji}
-          </div>
-          <div className="flex-1 min-w-0">
-            {editing ? (
-              <input
-                type="text"
-                value={form.name}
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                className="w-full px-3 h-11 rounded-xl bg-muted text-foreground text-lg font-bold border border-border outline-none focus:ring-2 focus:ring-primary"
-              />
-            ) : (
-              <>
-                <h2 className="text-xl font-black text-foreground truncate">{profile.name}</h2>
-                <p className="text-xs text-muted-foreground">
-                  Training since {format(allTime.since, "MMMM yyyy")}
-                </p>
-              </>
-            )}
-          </div>
-          {editing ? (
-            <div className="flex gap-2 shrink-0">
-              <button onClick={() => setEditing(false)} aria-label="Cancel"
-                className="w-11 h-11 flex items-center justify-center rounded-xl bg-muted text-muted-foreground active:scale-95 transition-transform">
-                <X size={18} />
-              </button>
-              <button onClick={handleSave} disabled={saving} aria-label="Save"
-                className="w-11 h-11 flex items-center justify-center rounded-xl bg-primary text-primary-foreground disabled:opacity-50 active:scale-95 transition-transform">
-                <Check size={18} />
-              </button>
-            </div>
-          ) : (
-            <button onClick={() => setEditing(true)}
-              className="shrink-0 flex items-center gap-1.5 h-10 px-3.5 rounded-xl bg-muted text-foreground text-sm font-semibold active:scale-95 transition-transform">
-              <Pencil size={14} /> Edit
-            </button>
-          )}
-        </div>
-      </div>
+  const stats = [
+    { label: allTime.count === 1 ? "session" : "sessions", value: allTime.count.toLocaleString() },
+    { label: "tonnes lifted", value: Math.round(allTime.totalVolume / 1000).toLocaleString() },
+    { label: "weeks in a row", value: String(allTime.streak) },
+    { label: "weeks training", value: String(allTime.weeks) },
+  ];
 
-      {/* ── All time: the reward for showing up, so it leads ── */}
-      <div className="rounded-3xl bg-card border border-border p-4">
-        <h3 className="text-sm font-bold text-foreground mb-3">All Time</h3>
-        <div className="grid grid-cols-2 gap-3">
-          {[
-            { icon: Dumbbell, label: "Sessions", value: allTime.count.toLocaleString() },
-            { icon: Layers, label: "Volume lifted", value: `${Math.round(allTime.totalVolume / 1000).toLocaleString()}t` },
-            { icon: Flame, label: "Week streak", value: String(allTime.streak) },
-            { icon: CalendarDays, label: "Weeks training", value: String(allTime.weeks) },
-          ].map(({ icon: Icon, label, value }) => (
-            <div key={label} className="rounded-2xl bg-muted p-3.5">
-              <Icon size={16} className="text-muted-foreground mb-2" />
-              <p className="text-xl font-black font-mono-display text-foreground leading-none">{value}</p>
-              <p className="text-[11px] text-muted-foreground mt-1.5">{label}</p>
+  if (editing) {
+    return (
+      <section>
+        <h2 className="font-display text-[2rem] leading-tight">Edit profile</h2>
+        <label className="mt-6 block text-sm font-semibold" htmlFor="edit-name">Name</label>
+        <input
+          id="edit-name"
+          type="text"
+          value={form.name}
+          onChange={(e) => setForm({ ...form, name: e.target.value })}
+          className="mt-1.5 h-12 w-full rounded-lg border border-input bg-card px-3 text-base outline-none focus:ring-2 focus:ring-ring"
+        />
+
+        <div className="mt-5 grid grid-cols-2 gap-x-3 gap-y-5">
+          {MEASUREMENTS.map(({ label, key, unit }) => (
+            <div key={key}>
+              <label className="block text-sm font-semibold" htmlFor={`edit-${key}`}>
+                {label} <span className="font-normal text-muted-foreground">{unit}</span>
+              </label>
+              <input
+                id={`edit-${key}`}
+                type="number"
+                inputMode="decimal"
+                value={form[key] ?? ""}
+                onChange={(e) => setForm({ ...form, [key]: e.target.value ? Number(e.target.value) : null })}
+                className="mt-1.5 h-12 w-full rounded-lg border border-input bg-card px-3 text-base outline-none focus:ring-2 focus:ring-ring"
+              />
             </div>
           ))}
         </div>
-      </div>
+        <p className="mt-3 text-sm text-muted-foreground">
+          Weight is used for your strength ratios, and body fat for lean mass.
+        </p>
 
-      {/* ── Body: paired with what it unlocks, so the numbers have a purpose ── */}
-      <div className="rounded-3xl bg-card border border-border p-4">
-        <div className="flex items-center gap-2 mb-1">
-          <Ruler size={16} className="text-muted-foreground" />
-          <h3 className="text-sm font-bold text-foreground">Body</h3>
-        </div>
-
-        {editing ? (
-          <>
-            <p className="text-[11px] text-muted-foreground mb-3">
-              Weight unlocks your strength ratios. Body fat adds lean mass.
-            </p>
-            <div className="grid grid-cols-2 gap-3">
-              {MEASUREMENTS.map(({ label, key, unit }) => (
-                <div key={key} className="rounded-2xl bg-muted p-3">
-                  <label className="text-[11px] text-muted-foreground block mb-1.5">{label} ({unit})</label>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    value={form[key] ?? ""}
-                    onChange={(e) => setForm({ ...form, [key]: e.target.value ? Number(e.target.value) : null })}
-                    placeholder="—"
-                    className="w-full px-2 h-10 rounded-lg bg-background text-foreground font-bold font-mono-display text-center border border-border outline-none focus:ring-2 focus:ring-primary"
-                  />
-                </div>
-              ))}
-            </div>
-          </>
-        ) : !hasMeasurements ? (
-          // Empty state invites the one action that makes this section work,
-          // rather than showing four meaningless dashes.
-          <div className="mt-2">
-            <p className="text-sm text-muted-foreground leading-relaxed mb-4">
-              Add your weight to see how much you lift relative to bodyweight, and
-              to let Max tailor its advice.
-            </p>
-            <button onClick={() => setEditing(true)}
-              className="w-full h-12 rounded-2xl bg-primary text-primary-foreground font-bold text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition-transform">
-              <Plus size={16} /> Add measurements
-            </button>
-          </div>
-        ) : (
-          <>
-            {/* Values read as one line rather than four separate tiles */}
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-2">
-              {MEASUREMENTS.filter(({ key }) => profile[key] != null).map(({ key, short }, i) => (
-                <span key={key} className="flex items-center gap-2">
-                  {i > 0 && <span className="text-border">·</span>}
-                  <span className="text-base font-bold font-mono-display text-foreground">
-                    {profile[key]}<span className="text-xs font-normal text-muted-foreground ml-0.5">{short}</span>
-                  </span>
-                </span>
-              ))}
-            </div>
-            {leanMass != null && (
-              <p className="text-[11px] text-muted-foreground mt-1.5">
-                Lean mass <span className="font-bold text-foreground">{leanMass} kg</span>
-              </p>
-            )}
-
-            <div className="mt-4 pt-4 border-t border-border">
-              <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider mb-1">
-                Relative strength
-              </p>
-              {!bodyweight ? (
-                <p className="text-sm text-muted-foreground py-2">
-                  Add your weight above to unlock this.
-                </p>
-              ) : relativeStrength.length === 0 ? (
-                <p className="text-sm text-muted-foreground py-2">
-                  Log a compound lift to see your ratios.
-                </p>
-              ) : (
-                <div className="space-y-2.5 mt-2">
-                  {relativeStrength.map(({ name, weight, ratio }) => (
-                    <div key={name}>
-                      <div className="flex items-baseline justify-between gap-2 mb-1">
-                        <span className="text-sm font-semibold text-foreground truncate">{name}</span>
-                        <span className="text-sm font-black font-mono-display text-primary shrink-0">
-                          {ratio.toFixed(2)}×
-                        </span>
-                      </div>
-                      <div className="h-1.5 rounded-full bg-muted overflow-hidden">
-                        <div className="h-full rounded-full bg-primary transition-all duration-500"
-                          style={{ width: `${Math.min(100, (ratio / 2) * 100)}%` }} />
-                      </div>
-                      <p className="text-[11px] text-muted-foreground mt-1">
-                        {weight}kg at {bodyweight}kg bodyweight
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </>
-        )}
-      </div>
-
-      {/* ── Goal ── */}
-      <div className="rounded-3xl bg-card border border-border p-4">
-        <div className="flex items-center gap-2 mb-3">
-          <Target size={16} className="text-muted-foreground" />
-          <h3 className="text-sm font-bold text-foreground">Training goal</h3>
-        </div>
-        {editing ? (
-          <div className="flex flex-wrap gap-2">
+        <fieldset className="mt-6">
+          <legend className="text-sm font-semibold">Goal</legend>
+          <div className="mt-2 grid grid-cols-2 gap-2">
             {GOALS.map((g) => (
-              <button key={g} onClick={() => setForm({ ...form, goal: g })}
-                className={cn(
-                  "h-10 px-3.5 rounded-xl text-sm font-semibold active:scale-95 transition-transform",
-                  form.goal === g ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
-                )}>
+              <button key={g} onClick={() => setForm({ ...form, goal: g })} aria-pressed={form.goal === g}
+                className={cn("h-12 rounded-lg text-sm font-semibold", form.goal === g ? "bg-primary text-primary-foreground" : "bg-secondary")}>
                 {g}
               </button>
             ))}
           </div>
+        </fieldset>
+
+        <div className="mt-8 flex gap-2">
+          <button onClick={() => setEditing(false)} className="h-14 flex-1 rounded-lg bg-secondary font-semibold active:bg-border">Cancel</button>
+          <button onClick={handleSave} disabled={saving}
+            className="h-14 flex-1 rounded-lg bg-primary font-semibold text-primary-foreground active:opacity-80 disabled:opacity-50">
+            {saving ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <div className="space-y-10">
+      <section>
+        <div className="flex items-start justify-between gap-3">
+          <h2 className="font-display min-w-0 break-words text-[2.5rem] leading-[1.02]">{profile.name}</h2>
+          <button onClick={() => setEditing(true)} className="h-11 shrink-0 rounded-lg bg-secondary px-4 text-sm font-semibold active:bg-border">
+            Edit
+          </button>
+        </div>
+        <p className="mt-2 text-base text-muted-foreground">
+          {profile.goal || "Hypertrophy"}, training since {format(allTime.since, "MMMM yyyy")}
+        </p>
+
+        <dl className="mt-6 grid grid-cols-2 gap-x-6 gap-y-5">
+          {stats.map(({ label, value }) => (
+            <div key={label} className="flex flex-col-reverse">
+              <dt className="text-sm text-muted-foreground">{label}</dt>
+              <dd className="font-display text-[2rem] leading-tight">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      <section>
+        <h3 className="font-display text-xl">Strength for your size</h3>
+        {!hasMeasurements || !bodyweight ? (
+          <>
+            <p className="mt-2 text-base text-muted-foreground">
+              Add your weight to see each lift as a multiple of your bodyweight.
+            </p>
+            <button onClick={() => setEditing(true)} className="mt-4 h-12 rounded-lg bg-secondary px-5 font-semibold active:bg-border">
+              Add measurements
+            </button>
+          </>
         ) : (
-          <p className="text-lg font-bold text-foreground">{profile.goal || "Hypertrophy"}</p>
+          <>
+            <p className="mt-1 text-base text-muted-foreground">
+              {MEASUREMENTS.filter(({ key }) => profile[key] != null)
+                .map(({ key, unit }) => `${profile[key]}${unit === "%" ? "% body fat" : ` ${unit}`}`).join(", ")}
+              {leanMass != null && `, ${leanMass} kg lean`}
+            </p>
+            {relativeStrength.length === 0 ? (
+              <p className="mt-3 text-base text-muted-foreground">Log a squat, press, RDL or pull-up to see your ratios.</p>
+            ) : (
+              <dl className="mt-3 border-t border-border">
+                {relativeStrength.map(({ name, weight, ratio }) => (
+                  <div key={name} className="flex items-baseline gap-3 border-b border-border py-3">
+                    <dt className="min-w-0 flex-1 truncate text-base font-semibold">{name}</dt>
+                    <dd className="text-muted-foreground">{weight} kg</dd>
+                    <dd className="w-20 text-right text-lg font-semibold">{ratio.toFixed(2)}×</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+          </>
         )}
-      </div>
+      </section>
     </div>
   );
 };

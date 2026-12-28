@@ -1,3 +1,5 @@
+import { getMuscleGroupForExercise } from "@/lib/exerciseLibrary";
+
 // Exercise variant groups — switching within a group preserves "intent" but tracks
 // each variant's history independently (PRs and last-session lookups are by name).
 export const VARIANT_GROUPS: string[][] = [
@@ -16,6 +18,17 @@ export const VARIANT_GROUPS: string[][] = [
 export function getVariantsFor(exerciseName: string): string[] {
   const group = VARIANT_GROUPS.find((g) => g.includes(exerciseName));
   return group ? group.filter((n) => n !== exerciseName) : [];
+}
+
+/** Swap-only exercises aren't in the library, so take the group of a sibling. */
+export function getGroupForAnyExercise(exerciseName: string): string {
+  const direct = getMuscleGroupForExercise(exerciseName);
+  if (direct !== "Other") return direct;
+  for (const sibling of getVariantsFor(exerciseName)) {
+    const group = getMuscleGroupForExercise(sibling);
+    if (group !== "Other") return group;
+  }
+  return "Other";
 }
 
 export const MOTIVATION_QUOTES: { title: string; quote: string }[] = [

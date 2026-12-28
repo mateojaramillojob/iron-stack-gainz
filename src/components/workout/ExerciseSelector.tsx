@@ -1,146 +1,168 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
+import { Search } from "lucide-react";
+import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "@/components/ui/drawer";
 import { MUSCLE_GROUPS } from "@/lib/exerciseLibrary";
-import MuscleBodyDiagram from "./MuscleBodyDiagram";
-import { getMuscleTargetFor } from "@/lib/exerciseMuscleMap";
-import { ArrowLeft, Plus, Info, PenLine } from "lucide-react";
-import ExerciseGuideModal from "./ExerciseGuideModal";
+import { VARIANT_GROUPS, getGroupForAnyExercise, getVariantsFor } from "@/lib/exerciseVariants";
+import { cn } from "@/lib/utils";
+import ExerciseThumb from "./ExerciseThumb";
 
 interface ExerciseSelectorProps {
-  onSelect: (exerciseName: string, muscleGroup: string, defaultReps?: number, defaultSets?: number, color?: string) => void;
+  open: boolean;
   onClose: () => void;
+  title: string;
+  onSelect: (exerciseName: string, muscleGroup: string) => void;
+  /** Swapping: list close substitutes for this exercise first. */
+  replacing?: string;
+  /** Opens on this muscle group instead of the full list. */
+  initialGroup?: string;
+  /** Pinned first row, to undo an earlier swap. */
+  original?: string;
+  /** Second line for a row, e.g. the last weight used. */
+  detailFor?: (exerciseName: string) => string | undefined;
   customExercises?: Record<string, string[]>;
   onAddCustomExercise?: (muscleGroup: string, exerciseName: string) => void;
 }
 
-const ExerciseSelector = ({ onSelect, onClose, customExercises = {}, onAddCustomExercise }: ExerciseSelectorProps) => {
-  const [selectedGroup, setSelectedGroup] = useState<string | null>(null);
-  const [guideExercise, setGuideExercise] = useState<string | null>(null);
-  const [showCustomInput, setShowCustomInput] = useState(false);
-  const [customName, setCustomName] = useState("");
+type Entry = { name: string; group: string };
 
-  const group = MUSCLE_GROUPS.find((g) => g.id === selectedGroup);
+const PickerBody = ({
+  onClose, title, onSelect, replacing, initialGroup, original, detailFor, customExercises = {}, onAddCustomExercise,
+}: Omit<ExerciseSelectorProps, "open">) => {
+  const groups = MUSCLE_GROUPS.map((g) => g.label);
+  const [group, setGroup] = useState<string | null>(
+    initialGroup && groups.includes(initialGroup) ? initialGroup : null
+  );
+  const [query, setQuery] = useState("");
+  const [customGroup, setCustomGroup] = useState(group ?? groups[0]);
 
-  const handleAddCustom = () => {
-    if (!customName.trim() || !group) return;
-    onAddCustomExercise?.(group.label, customName.trim());
-    onSelect(customName.trim(), group.label);
-    setCustomName("");
-    setShowCustomInput(false);
-    setSelectedGroup(null);
+  const all = useMemo(() => {
+    const byName = new Map<string, Entry>();
+    const add = (name: string, g: string) => { if (!byName.has(name)) byName.set(name, { name, group: g }); };
+    MUSCLE_GROUPS.forEach((g) => g.exercises.forEach((e) => add(e, g.label)));
+    Object.entries(customExercises).forEach(([g, names]) => names.forEach((e) => add(e, g)));
+    VARIANT_GROUPS.flat().forEach((e) => add(e, getGroupForAnyExercise(e)));
+    return [...byName.values()];
+  }, [customExercises]);
+
+  const term = query.trim().toLowerCase();
+  // Typing searches everything; the group filter only applies while browsing.
+  const matches = all.filter((e) =>
+    e.name !== replacing && (term ? e.name.toLowerCase().includes(term) : !group || e.group === group)
+  );
+  const similarNames = replacing ? getVariantsFor(replacing) : [];
+  const showSimilar = !term && group === (initialGroup ?? null);
+  const pinned = showSimilar
+    ? all.filter((e) => e.name !== replacing && (e.name === original || similarNames.includes(e.name)))
+        .sort((a, b) => Number(b.name === original) - Number(a.name === original))
+    : [];
+  const rest = matches.filter((e) => !pinned.includes(e));
+
+  const exactMatch = all.some((e) => e.name.toLowerCase() === term);
+
+  const pick = (e: Entry) => { onSelect(e.name, e.group); onClose(); };
+  const addCustom = () => {
+    const name = query.trim();
+    onAddCustomExercise?.(customGroup, name);
+    pick({ name, group: customGroup });
   };
 
-  if (group) {
-    const extras = customExercises[group.label] || [];
-    const allExercises = [...group.exercises, ...extras.filter((e) => !group.exercises.includes(e))];
-
-    return (
-      <div className="space-y-2">
-        <button
-          onClick={() => { setSelectedGroup(null); setShowCustomInput(false); }}
-          className="flex items-center gap-2 text-sm font-semibold text-muted-foreground mb-2 active:opacity-70"
-        >
-          <ArrowLeft size={16} />
-          {group.emoji} {group.label}
-        </button>
-        <div className="space-y-1.5">
-          {allExercises.map((ex) => (
-            <div
-              key={ex}
-              className="w-full flex items-center justify-between px-4 py-3 rounded-xl bg-background border border-border"
-            >
-              <button
-                onClick={() => {
-                  onSelect(ex, group.label);
-                  setSelectedGroup(null);
-                }}
-                className="flex-1 flex items-center gap-3 text-left active:scale-[0.98] transition-transform"
-              >
-                <span className="w-9 h-9 shrink-0 rounded-lg bg-muted flex items-center justify-center overflow-hidden py-0.5">
-                  <MuscleBodyDiagram view={getMuscleTargetFor(ex).view} highlight={getMuscleTargetFor(ex).muscles} />
-                </span>
-                <span className="text-sm font-medium text-foreground">{ex}</span>
-              </button>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={(e) => { e.stopPropagation(); setGuideExercise(ex); }}
-                  className="p-1 rounded-md text-muted-foreground hover:text-primary transition-colors"
-                >
-                  <Info size={16} />
-                </button>
-                <button
-                  onClick={() => {
-                    onSelect(ex, group.label);
-                    setSelectedGroup(null);
-                  }}
-                  className="text-primary"
-                >
-                  <Plus size={16} />
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* Custom exercise input */}
-        {showCustomInput ? (
-          <div className="flex items-center gap-2 mt-2">
-            <input
-              type="text"
-              value={customName}
-              onChange={(e) => setCustomName(e.target.value)}
-              placeholder="Exercise name..."
-              className="flex-1 px-3 py-2.5 rounded-lg bg-background text-foreground text-sm border border-border outline-none focus:ring-2 focus:ring-primary"
-              autoFocus
-              onKeyDown={(e) => e.key === "Enter" && handleAddCustom()}
-            />
-            <button
-              onClick={handleAddCustom}
-              disabled={!customName.trim()}
-              className="px-4 py-2.5 rounded-lg bg-primary text-primary-foreground text-sm font-semibold disabled:opacity-40 active:scale-95 transition-transform"
-            >
-              Add
-            </button>
-          </div>
-        ) : (
-          <button
-            onClick={() => setShowCustomInput(true)}
-            className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-secondary text-secondary-foreground font-semibold text-sm active:scale-[0.98] transition-transform mt-1"
-          >
-            <PenLine size={14} />
-            Add Custom Exercise
-          </button>
-        )}
-
-        <ExerciseGuideModal exerciseName={guideExercise} onClose={() => setGuideExercise(null)} />
-      </div>
-    );
-  }
+  const Row = (e: Entry) => (
+    <li key={e.name} className="border-b border-border">
+      <button onClick={() => pick(e)} className="flex w-full items-center gap-3 py-2.5 text-left active:bg-muted">
+        <ExerciseThumb exerciseName={e.name} className="h-14 w-14" />
+        <span className="min-w-0 flex-1">
+          <span className="block text-base font-semibold leading-snug">{e.name}</span>
+          <span className="block text-sm text-muted-foreground">
+            {e.name === original ? "Planned exercise" : detailFor?.(e.name) ?? e.group}
+          </span>
+        </span>
+      </button>
+    </li>
+  );
 
   return (
-    <div className="space-y-2">
-      <p className="text-xs text-muted-foreground font-semibold uppercase tracking-wider mb-2">
-        Select Muscle Group
-      </p>
-      <div className="grid grid-cols-2 gap-2">
-        {MUSCLE_GROUPS.map((g) => (
-          <button
-            key={g.id}
-            onClick={() => setSelectedGroup(g.id)}
-            className="flex flex-col items-center gap-1.5 p-4 rounded-xl bg-background border border-border active:scale-[0.97] transition-transform"
-          >
-            <span className="text-2xl">{g.emoji}</span>
-            <span className="text-xs font-semibold text-foreground">{g.label}</span>
-          </button>
-        ))}
+    <>
+      <div className="px-5 pt-4">
+        <DrawerTitle className="font-display text-xl leading-tight">{title}</DrawerTitle>
+        <DrawerDescription className="sr-only">Search or filter by muscle, then tap an exercise.</DrawerDescription>
+        <label className="mt-3 flex h-12 items-center gap-2.5 rounded-lg border border-input px-3 focus-within:ring-2 focus-within:ring-ring">
+          <Search size={18} className="shrink-0 text-muted-foreground" aria-hidden="true" />
+          <input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search or add your own"
+            aria-label="Search exercises"
+            className="h-full min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"
+          />
+        </label>
       </div>
-      <button
-        onClick={onClose}
-        className="w-full py-2 text-xs text-muted-foreground font-medium active:opacity-70 mt-1"
-      >
-        Cancel
-      </button>
-    </div>
+
+      {!term && (
+        <div className="no-scrollbar flex shrink-0 gap-5 overflow-x-auto border-b border-border px-5 pt-1">
+          {[null, ...groups].map((g) => (
+            <button
+              key={g ?? "all"}
+              onClick={() => { setGroup(g); if (g) setCustomGroup(g); }}
+              aria-pressed={group === g}
+              className={cn(
+                "h-11 shrink-0 whitespace-nowrap border-b-2 text-sm font-semibold",
+                group === g ? "border-foreground text-foreground" : "border-transparent text-muted-foreground"
+              )}
+            >
+              {g ?? "All"}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-8">
+        {pinned.length > 0 && (
+          <>
+            <h3 className="pt-4 pb-1 text-sm font-semibold text-muted-foreground">Closest match</h3>
+            <ul>{pinned.map(Row)}</ul>
+            {rest.length > 0 && (
+              <h3 className="pt-6 pb-1 text-sm font-semibold text-muted-foreground">
+                {group ? `More for ${group.toLowerCase()}` : "All exercises"}
+              </h3>
+            )}
+          </>
+        )}
+        <ul>{rest.map(Row)}</ul>
+
+        {term && !exactMatch && onAddCustomExercise && (
+          <div className="pt-5">
+            <p className="text-base font-semibold">Add “{query.trim()}” as your own exercise</p>
+            <div className="mt-3 flex gap-2">
+              <select
+                value={customGroup}
+                onChange={(e) => setCustomGroup(e.target.value)}
+                aria-label="Muscle group"
+                className="h-12 min-w-0 flex-1 rounded-lg border border-input bg-card px-3 text-base"
+              >
+                {groups.map((g) => <option key={g}>{g}</option>)}
+              </select>
+              <button onClick={addCustom} className="h-12 rounded-lg bg-primary px-6 font-semibold text-primary-foreground active:opacity-80">
+                Add
+              </button>
+            </div>
+          </div>
+        )}
+        {term && matches.length === 0 && !onAddCustomExercise && (
+          <p className="pt-6 text-muted-foreground">Nothing matches “{query.trim()}”.</p>
+        )}
+      </div>
+    </>
   );
 };
+
+/** One picker for adding, replacing and swapping exercises. */
+const ExerciseSelector = ({ open, ...props }: ExerciseSelectorProps) => (
+  <Drawer open={open} onOpenChange={(o) => !o && props.onClose()} shouldScaleBackground={false}>
+    <DrawerContent className="mx-auto h-[88dvh] max-w-md">
+      {open && <PickerBody {...props} />}
+    </DrawerContent>
+  </Drawer>
+);
 
 export default ExerciseSelector;

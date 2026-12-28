@@ -1,3 +1,5 @@
+import { getVariantsFor } from "@/lib/exerciseVariants";
+
 export interface ExerciseMuscleTarget {
   view: "anterior" | "posterior";
   muscles: string[];
@@ -48,5 +50,9 @@ export const EXERCISE_MUSCLE_TARGETS: Record<string, ExerciseMuscleTarget> = {
 };
 
 export function getMuscleTargetFor(exerciseName: string): ExerciseMuscleTarget {
-  return EXERCISE_MUSCLE_TARGETS[exerciseName] || { view: "anterior", muscles: [] };
+  const own = EXERCISE_MUSCLE_TARGETS[exerciseName];
+  if (own) return own;
+  // Swap-only exercises aren't mapped; a close variant trains the same muscle.
+  const sibling = getVariantsFor(exerciseName).find((n) => EXERCISE_MUSCLE_TARGETS[n]);
+  return sibling ? EXERCISE_MUSCLE_TARGETS[sibling] : { view: "anterior", muscles: [] };
 }
