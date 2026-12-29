@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { RoutineDay, ExerciseLog, WorkoutSession, Routine } from "@/lib/types";
 import { calculateSessionVolume } from "@/lib/calculations";
-import { Check, Minus, Plus, X } from "lucide-react";
+import { Check, ChevronUp, Minus, Plus, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { motion, AnimatePresence, MotionConfig } from "framer-motion";
@@ -9,6 +9,7 @@ import ExerciseGuideModal from "./ExerciseGuideModal";
 import ExerciseReferenceMedia from "./ExerciseReferenceMedia";
 import ExerciseSelector from "./ExerciseSelector";
 import ExerciseThumb from "./ExerciseThumb";
+import UpNextDrawer, { SessionItem } from "./UpNextDrawer";
 import VersionPicker from "./VersionPicker";
 import SyncStatus from "./SyncStatus";
 import { getGroupForAnyExercise } from "@/lib/exerciseVariants";
@@ -163,6 +164,7 @@ const WorkoutSessionView = ({ routine, day, onFinish, onCancel, onAutoSave, edit
   // doesn't lose the numbers.
   const versionDrafts = useRef<Record<string, { log: { weight: string; reps: string; series: string }; saved: boolean }>>({});
   const [swapping, setSwapping] = useState(false);
+  const [showUpNext, setShowUpNext] = useState(false);
   const stripRef = useRef<HTMLDivElement>(null);
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const sessionId = useRef(editSession?.id || crypto.randomUUID());
@@ -269,21 +271,27 @@ const WorkoutSessionView = ({ routine, day, onFinish, onCancel, onAutoSave, edit
     });
   };
 
+  // Everything still to do after this one, looking forward first and then
+  // wrapping round, so a skipped exercise comes back at the end.
+  const upcomingIdx = Array.from({ length: total - 1 }, (_, i) => (activeCardIndex + 1 + i) % total)
+    .filter((i) => !savedExercises.has(day.exercises[i].id));
+
+  const toItem = (index: number): SessionItem => {
+    const ex = day.exercises[index];
+    const log = logs[ex.id];
+    const name = getActiveName(ex);
+    const last = previousByName?.[name];
+    const done = savedExercises.has(ex.id);
+    const weight = done ? parseFloat(log.weight) || 0 : last?.weight ?? 0;
+    const plan = done ? `${log.series} × ${log.reps}` : `${ex.defaultSets || 3} × ${ex.defaultReps || 10}`;
+    return { index, name, detail: weight > 0 ? `${plan}, ${done ? "" : "last time "}${weight} kg` : plan };
+  };
+
   const saveActive = () => {
     saveExercise(activeEx.id, activeLog.weight, activeLog.reps, activeLog.series);
     // Logging an exercise almost always means moving on, so advance for them.
     // The short delay lets the check register before the page changes.
-    if (activeCardIndex < total - 1) {
-      setTimeout(() => setActiveCardIndex((i) => Math.min(i + 1, total - 1)), 350);
-    }
-  };
-
-  // Next one still to do, looking forward first and then wrapping round.
-  const goToNextUnlogged = () => {
-    for (let step = 1; step < total; step++) {
-      const idx = (activeCardIndex + step) % total;
-      if (!savedExercises.has(day.exercises[idx].id)) { setActiveCardIndex(idx); return; }
-    }
+    if (upcomingIdx.length > 0) setTimeout(() => setActiveCardIndex(upcomingIdx[0]), 350);
   };
 
   const setField = (field: "weight" | "reps" | "series") => (v: number) =>
@@ -296,7 +304,7 @@ const WorkoutSessionView = ({ routine, day, onFinish, onCancel, onAutoSave, edit
     ? { label: "Log exercise", action: saveActive }
     : allSaved
       ? { label: finishLabel, action: finishSession }
-      : { label: "Next exercise", action: goToNextUnlogged };
+      : { label: "Next exercise", action: () => setActiveCardIndex(upcomingIdx[0]) };
 
   return (
     <MotionConfig reducedMotion="user">
@@ -407,7 +415,23 @@ const WorkoutSessionView = ({ routine, day, onFinish, onCancel, onAutoSave, edit
 
       {/* Tap +/- to nudge, tap the number to jump to a value */}
       <div className="safe-area-bottom shrink-0 border-t border-border">
-        <div className="mx-auto max-w-md space-y-2 px-5 pb-4 pt-3">
+        <div className="mx-auto max-w-md space-y-2 px-5 pb-4">
+          {total > 1 && (
+            <button onClick={() => setShowUpNext(true)} aria-haspopup="dialog"
+              className="-mb-1 flex h-11 w-full items-center gap-2 text-left text-sm active:bg-muted">
+              <span className="min-w-0 flex-1 truncate">
+                {upcomingIdx.length > 0 ? (
+                  <><span className="text-muted-foreground">Next: </span><span className="font-semibold">{getActiveName(day.exercises[upcomingIdx[0]])}</span></>
+                ) : (
+                  <span className="text-muted-foreground">{isSaved ? "All logged" : "Last exercise"}</span>
+                )}
+              </span>
+              <span className="flex shrink-0 items-center gap-1 font-semibold">
+                {upcomingIdx.length > 0 ? `${upcomingIdx.length} left` : "See all"}
+                <ChevronUp size={18} aria-hidden="true" />
+              </span>
+            </button>
+          )}
           <StepperInput label="Weight" unit="kg" large value={activeWeight} step={2.5} options={WEIGHT_OPTIONS} onChange={setField("weight")} />
           <div className="flex gap-2">
             <StepperInput label="Sets" value={parseInt(activeLog.series) || 0} step={1} options={SETS_OPTIONS} onChange={setField("series")} />
@@ -434,6 +458,15 @@ const WorkoutSessionView = ({ routine, day, onFinish, onCancel, onAutoSave, edit
         onSelect={switchVariant}
         customExercises={customExercises}
         onAddCustomExercise={onAddCustomExercise}
+      />
+      <UpNextDrawer
+        open={showUpNext}
+        onClose={() => setShowUpNext(false)}
+        current={toItem(activeCardIndex)}
+        currentDone={isSaved}
+        upcoming={upcomingIdx.map(toItem)}
+        done={day.exercises.map((_, i) => i).filter((i) => savedExercises.has(day.exercises[i].id)).map(toItem)}
+        onGoTo={setActiveCardIndex}
       />
       <ExerciseGuideModal exerciseName={showGuide} onClose={() => setShowGuide(null)} />
     </div>
