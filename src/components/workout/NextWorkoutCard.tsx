@@ -28,7 +28,7 @@ const NextWorkoutCard = ({ routine, day: nextDay, routines, previousByName, onSt
   const subtitle = getDaySubtitle(day);
 
   return (
-    <div className="pb-16">
+    <div className="pb-16" data-idle-screen>
       {routines.length > 1 ? (
         <DropdownMenu>
           <DropdownMenuTrigger className="-ml-1 flex h-11 items-center gap-1 rounded-md px-1 text-base font-semibold text-muted-foreground">
