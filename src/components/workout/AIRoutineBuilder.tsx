@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Routine, RoutineDay } from "@/lib/types";
+import { Exercise, Routine } from "@/lib/types";
+import { withDefaultVersions } from "@/lib/exerciseVariants";
 import { supabase } from "@/integrations/supabase/client";
 import { Loader2, X } from "lucide-react";
 import { toast } from "sonner";
@@ -49,19 +50,21 @@ const AIRoutineBuilder = ({ onGenerated, onClose }: AIRoutineBuilderProps) => {
       if (error) throw error;
       if (data?.error) throw new Error(data.error);
 
+      // Machines are the default, but only where there are machines.
+      const preferMachines = (exercises: Exercise[]) => equipment === "Full Gym" ? withDefaultVersions(exercises) : exercises;
       const routine: Routine = {
         id: crypto.randomUUID(),
         name: data.name || "New routine",
         days: (data.days || []).map((d: any, i: number) => ({
           id: crypto.randomUUID(),
           label: d.label || `Day ${i + 1}`,
-          exercises: (d.exercises || []).map((ex: any) => ({
+          exercises: preferMachines((d.exercises || []).map((ex: any) => ({
             id: crypto.randomUUID(),
             name: ex.name,
             muscleGroup: ex.muscleGroup || "Other",
             defaultReps: ex.defaultReps || 10,
             defaultSets: ex.defaultSets || 3,
-          })),
+          }))),
         })),
         createdAt: new Date().toISOString(),
       };

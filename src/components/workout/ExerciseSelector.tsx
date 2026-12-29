@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { Drawer, DrawerContent, DrawerDescription, DrawerTitle } from "@/components/ui/drawer";
 import { MUSCLE_GROUPS } from "@/lib/exerciseLibrary";
-import { VARIANT_GROUPS, getGroupForAnyExercise, getVariantsFor } from "@/lib/exerciseVariants";
+import { MOVEMENTS, Movement, getGroupForAnyExercise, getMovement, getVariantsFor } from "@/lib/exerciseVariants";
 import { cn } from "@/lib/utils";
 import ExerciseThumb from "./ExerciseThumb";
 
@@ -25,6 +25,13 @@ interface ExerciseSelectorProps {
 
 type Entry = { name: string; group: string };
 
+// "smith row", "bench" or "shoulder press machine" should all find something.
+const searchText = (name: string) => {
+  const movement = getMovement(name);
+  const label = movement?.versions.find((v) => v.name === name)?.label ?? "";
+  return `${name} ${movement?.name ?? ""} ${label} ${movement?.name ?? ""}`.toLowerCase();
+};
+
 const PickerBody = ({
   onClose, title, onSelect, replacing, initialGroup, original, detailFor, customExercises = {}, onAddCustomExercise,
 }: Omit<ExerciseSelectorProps, "open">) => {
@@ -40,14 +47,14 @@ const PickerBody = ({
     const add = (name: string, g: string) => { if (!byName.has(name)) byName.set(name, { name, group: g }); };
     MUSCLE_GROUPS.forEach((g) => g.exercises.forEach((e) => add(e, g.label)));
     Object.entries(customExercises).forEach(([g, names]) => names.forEach((e) => add(e, g)));
-    VARIANT_GROUPS.flat().forEach((e) => add(e, getGroupForAnyExercise(e)));
+    MOVEMENTS.forEach((m) => m.versions.forEach((v) => add(v.name, getGroupForAnyExercise(v.name))));
     return [...byName.values()];
   }, [customExercises]);
 
   const term = query.trim().toLowerCase();
   // Typing searches everything; the group filter only applies while browsing.
   const matches = all.filter((e) =>
-    e.name !== replacing && (term ? e.name.toLowerCase().includes(term) : !group || e.group === group)
+    e.name !== replacing && (term ? searchText(e.name).includes(term) : !group || e.group === group)
   );
   const similarNames = replacing ? getVariantsFor(replacing) : [];
   const showSimilar = !term && group === (initialGroup ?? null);
@@ -56,6 +63,18 @@ const PickerBody = ({
         .sort((a, b) => Number(b.name === original) - Number(a.name === original))
     : [];
   const rest = matches.filter((e) => !pinned.includes(e));
+
+  // While browsing, versions of a movement share one row; searching lists each
+  // one by name. The movement being replaced already has its versions on top.
+  const rows: (Entry | { movement: Movement; group: string })[] = [];
+  const seen = new Set<Movement>();
+  rest.forEach((e) => {
+    const movement = term ? undefined : getMovement(e.name);
+    if (!movement || (replacing && movement === getMovement(replacing))) { rows.push(e); return; }
+    if (seen.has(movement)) return;
+    seen.add(movement);
+    rows.push({ movement, group: e.group });
+  });
 
   const exactMatch = all.some((e) => e.name.toLowerCase() === term);
 
@@ -79,6 +98,30 @@ const PickerBody = ({
       </button>
     </li>
   );
+
+  const MovementRow = ({ movement, group: g }: { movement: Movement; group: string }) => {
+    const [main] = movement.versions;
+    return (
+      <li key={movement.name} className="border-b border-border py-2.5">
+        <button onClick={() => pick({ name: main.name, group: g })} aria-label={main.name}
+          className="flex w-full items-center gap-3 text-left active:bg-muted">
+          <ExerciseThumb exerciseName={main.name} className="h-14 w-14" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-base font-semibold leading-snug">{movement.name}</span>
+            <span className="block text-sm text-muted-foreground">{detailFor?.(main.name) ?? g}</span>
+          </span>
+        </button>
+        <div className="mt-2 flex flex-wrap gap-2 pl-[4.25rem]">
+          {movement.versions.map((v, i) => (
+            <button key={v.name} onClick={() => pick({ name: v.name, group: g })} aria-label={`${movement.name}, ${v.label}`}
+              className={cn("h-10 rounded-lg border bg-card px-3 text-sm font-semibold active:bg-muted", i === 0 ? "border-foreground" : "border-input")}>
+              {v.label}
+            </button>
+          ))}
+        </div>
+      </li>
+    );
+  };
 
   return (
     <>
@@ -128,7 +171,7 @@ const PickerBody = ({
             )}
           </>
         )}
-        <ul>{rest.map(Row)}</ul>
+        <ul>{rows.map((r) => ("movement" in r ? MovementRow(r) : Row(r)))}</ul>
 
         {term && !exactMatch && onAddCustomExercise && (
           <div className="pt-5">

@@ -2,10 +2,11 @@ import { useState } from "react";
 import { Routine, RoutineDay, Exercise } from "@/lib/types";
 import { ArrowLeft, ChevronDown, MoreHorizontal, X } from "lucide-react";
 import ExerciseSelector from "./ExerciseSelector";
+import VersionPicker from "./VersionPicker";
 import ExerciseThumb from "./ExerciseThumb";
 import { cn } from "@/lib/utils";
 import { getDayName } from "@/lib/routineNaming";
-import { getGroupForAnyExercise } from "@/lib/exerciseVariants";
+import { getGroupForAnyExercise, withDefaultVersions } from "@/lib/exerciseVariants";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
@@ -153,6 +154,10 @@ const RoutineManager = ({ routines, onSave, onUpdate, onDelete, onClose, customE
   const canSave = name.trim() && days.length > 0 && days.some((d) => d.exercises.length > 0);
   const isEditing = editingId !== null;
 
+  const machineDays = days.map((d) => ({ ...d, exercises: withDefaultVersions(d.exercises) }));
+  const machineChanges = machineDays
+    .flatMap((d, i) => d.exercises.filter((e, j) => e.name !== days[i].exercises[j].name)).length;
+
   const pickingDay = days.find((d) => d.id === picking?.dayId);
 
   if (isEditing || creating) {
@@ -174,6 +179,17 @@ const RoutineManager = ({ routines, onSave, onUpdate, onDelete, onClose, customE
             onChange={(e) => setName(e.target.value)}
             className="mt-1.5 h-12 w-full rounded-lg border border-input bg-card px-3 text-base outline-none focus:ring-2 focus:ring-ring"
           />
+
+          {machineChanges > 0 && (
+            <div className="mt-6 flex items-center gap-4">
+              <p className="min-w-0 flex-1 text-sm text-muted-foreground">
+                {machineChanges} {machineChanges === 1 ? "exercise has" : "exercises have"} a machine version.
+              </p>
+              <button onClick={() => setDays(machineDays)} className="h-11 shrink-0 rounded-lg bg-secondary px-4 text-sm font-semibold active:bg-border">
+                Use machines
+              </button>
+            </div>
+          )}
 
           <div className="mt-8 border-t border-border">
             {days.map((day) => {
@@ -199,7 +215,8 @@ const RoutineManager = ({ routines, onSave, onUpdate, onDelete, onClose, customE
 
                       <ul className="mt-2">
                         {day.exercises.map((ex, i) => (
-                          <li key={ex.id} className="flex items-center gap-3 border-b border-border py-3">
+                          <li key={ex.id} className="border-b border-border py-3">
+                            <div className="flex items-center gap-3">
                             <button onClick={() => setPicking({ dayId: day.id, replace: ex })} aria-label={`Replace ${ex.name}`} className="shrink-0 rounded-md">
                               <ExerciseThumb exerciseName={ex.name} className="h-16 w-16" />
                             </button>
@@ -226,6 +243,9 @@ const RoutineManager = ({ routines, onSave, onUpdate, onDelete, onClose, customE
                                 <DropdownMenuItem className="py-3 text-base text-destructive focus:text-destructive" onSelect={() => removeExercise(day.id, ex.id)}>Remove</DropdownMenuItem>
                               </DropdownMenuContent>
                             </DropdownMenu>
+                            </div>
+                            <VersionPicker exerciseName={ex.name} className="mt-3"
+                              onChange={(name) => updateExerciseDefaults(day.id, ex.id, { name })} />
                           </li>
                         ))}
                       </ul>

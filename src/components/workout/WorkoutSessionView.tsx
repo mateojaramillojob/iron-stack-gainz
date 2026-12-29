@@ -9,6 +9,7 @@ import ExerciseGuideModal from "./ExerciseGuideModal";
 import ExerciseReferenceMedia from "./ExerciseReferenceMedia";
 import ExerciseSelector from "./ExerciseSelector";
 import ExerciseThumb from "./ExerciseThumb";
+import VersionPicker from "./VersionPicker";
 import SyncStatus from "./SyncStatus";
 import { getGroupForAnyExercise } from "@/lib/exerciseVariants";
 import { getDayName } from "@/lib/routineNaming";
@@ -158,6 +159,9 @@ const WorkoutSessionView = ({ routine, day, onFinish, onCancel, onAutoSave, edit
   const [variantOverrides, setVariantOverrides] = useState<Record<string, string>>(() =>
     Object.fromEntries((editSession?.exercises ?? []).map((e) => [e.exerciseId, e.exerciseName]))
   );
+  // What was entered for each version, so trying another one and coming back
+  // doesn't lose the numbers.
+  const versionDrafts = useRef<Record<string, { log: { weight: string; reps: string; series: string }; saved: boolean }>>({});
   const [swapping, setSwapping] = useState(false);
   const stripRef = useRef<HTMLDivElement>(null);
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -243,21 +247,24 @@ const WorkoutSessionView = ({ routine, day, onFinish, onCancel, onAutoSave, edit
 
   const switchVariant = (newName: string) => {
     if (newName === activeName) return;
+    versionDrafts.current[`${activeEx.id}:${activeName}`] = { log: activeLog, saved: isSaved };
+    const draft = versionDrafts.current[`${activeEx.id}:${newName}`];
     setVariantOverrides((prev) => ({ ...prev, [activeEx.id]: newName }));
     // Pre-fill weight/reps from the variant's last session if available
     const last = previousByName?.[newName];
     setLogs((prev) => ({
       ...prev,
-      [activeEx.id]: {
+      [activeEx.id]: draft?.log ?? {
         weight: last ? String(last.weight) : "",
         reps: last ? String(last.reps) : prev[activeEx.id].reps,
         series: last ? String(last.series) : prev[activeEx.id].series,
       },
     }));
-    // Switching variant invalidates a previously-saved log for this slot
+    // The other version hasn't been logged, unless it was before switching away
     setSavedExercises((prev) => {
       const next = new Set(prev);
-      next.delete(activeEx.id);
+      if (draft?.saved) next.add(activeEx.id);
+      else next.delete(activeEx.id);
       return next;
     });
   };
@@ -357,9 +364,7 @@ const WorkoutSessionView = ({ routine, day, onFinish, onCancel, onAutoSave, edit
               <p className="mt-1 text-base text-muted-foreground">
                 {muscleGroup}, target {activeEx.defaultSets || 3} × {activeEx.defaultReps || 10}
               </p>
-              {isVariant && (
-                <p className="text-base text-muted-foreground">Instead of {activeEx.name}</p>
-              )}
+              <VersionPicker exerciseName={activeName} onChange={switchVariant} className="mt-3" />
 
               <div className="mt-3 flex gap-2">
                 <button onClick={() => setSwapping(true)} className="h-11 rounded-lg bg-secondary px-4 text-sm font-semibold active:bg-border">
@@ -369,6 +374,9 @@ const WorkoutSessionView = ({ routine, day, onFinish, onCancel, onAutoSave, edit
                   How to do it
                 </button>
               </div>
+              {isVariant && (
+                <p className="mt-3 text-sm text-muted-foreground">Instead of {activeEx.name}, today only</p>
+              )}
 
               {/* The numbers you're trying to beat */}
               {(activeHistory.length > 0 || activePR > 0) && (

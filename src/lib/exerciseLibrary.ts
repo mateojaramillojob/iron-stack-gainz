@@ -55,6 +55,7 @@ export const MUSCLE_GROUPS: MuscleGroup[] = [
       "Walking Lunges",
       "Step Ups",
       "Leg Extension",
+      "Calf Raises",
     ],
   },
   {
@@ -76,6 +77,7 @@ export const MUSCLE_GROUPS: MuscleGroup[] = [
       "Overhead Extensions",
       "Hammer Curls",
       "Bicep Curls",
+      "Dips",
     ],
   },
   {

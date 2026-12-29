@@ -1,5 +1,5 @@
 import { RoutineDay } from "@/lib/types";
-import { getMuscleGroupForExercise } from "@/lib/exerciseLibrary";
+import { getGroupForAnyExercise } from "@/lib/exerciseVariants";
 
 const DEFAULT_LABEL = /^\s*day\s*\d+\s*$/i;
 
@@ -17,7 +17,7 @@ const SHORT_NAME: Record<string, string> = {
 function groupsByVolume(day: RoutineDay): string[] {
   const counts: Record<string, number> = {};
   day.exercises.forEach((ex) => {
-    const group = ex.muscleGroup || getMuscleGroupForExercise(ex.name);
+    const group = ex.muscleGroup || getGroupForAnyExercise(ex.name);
     if (!group || group === "Other") return;
     counts[group] = (counts[group] || 0) + 1;
   });

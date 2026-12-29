@@ -1,6 +1,6 @@
 import { WorkoutSession } from "@/lib/types";
 import { calculateVolume } from "@/lib/calculations";
-import { getMuscleGroupForExercise } from "@/lib/exerciseLibrary";
+import { getGroupForAnyExercise } from "@/lib/exerciseVariants";
 import { differenceInDays, parseISO } from "date-fns";
 
 export interface CoachSuggestion {
@@ -69,7 +69,7 @@ function muscleGroupVolume(sessions: WorkoutSession[], days: number) {
     .filter((s) => differenceInDays(now, parseISO(s.date)) <= days)
     .flatMap((s) => s.exercises)
     .forEach((e) => {
-      const group = getMuscleGroupForExercise(e.exerciseName);
+      const group = getGroupForAnyExercise(e.exerciseName);
       if (group === "Other") return;
       totals[group] = (totals[group] || 0) + calculateVolume(e.weight, e.reps, e.series);
     });

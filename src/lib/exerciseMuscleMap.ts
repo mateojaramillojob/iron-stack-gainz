@@ -1,4 +1,4 @@
-import { getVariantsFor } from "@/lib/exerciseVariants";
+import { getMovement } from "@/lib/exerciseVariants";
 
 export interface ExerciseMuscleTarget {
   view: "anterior" | "posterior";
@@ -33,6 +33,7 @@ export const EXERCISE_MUSCLE_TARGETS: Record<string, ExerciseMuscleTarget> = {
   "Walking Lunges": { view: "anterior", muscles: ["QUADRICEPS"] },
   "Step Ups": { view: "anterior", muscles: ["QUADRICEPS"] },
   "Leg Extension": { view: "anterior", muscles: ["QUADRICEPS"] },
+  "Calf Raises": { view: "posterior", muscles: ["CALVES"] },
   // Chest
   "Bench Press": { view: "anterior", muscles: ["CHEST"] },
   "Incline DB Press": { view: "anterior", muscles: ["CHEST"] },
@@ -42,6 +43,7 @@ export const EXERCISE_MUSCLE_TARGETS: Record<string, ExerciseMuscleTarget> = {
   "Overhead Extensions": { view: "anterior", muscles: ["TRICEPS"] },
   "Hammer Curls": { view: "anterior", muscles: ["BICEPS"] },
   "Bicep Curls": { view: "anterior", muscles: ["BICEPS"] },
+  "Dips": { view: "anterior", muscles: ["TRICEPS"] },
   // Core
   "Hanging Leg Raises": { view: "anterior", muscles: ["ABS"] },
   "Russian Twists": { view: "anterior", muscles: ["OBLIQUES"] },
@@ -52,7 +54,7 @@ export const EXERCISE_MUSCLE_TARGETS: Record<string, ExerciseMuscleTarget> = {
 export function getMuscleTargetFor(exerciseName: string): ExerciseMuscleTarget {
   const own = EXERCISE_MUSCLE_TARGETS[exerciseName];
   if (own) return own;
-  // Swap-only exercises aren't mapped; a close variant trains the same muscle.
-  const sibling = getVariantsFor(exerciseName).find((n) => EXERCISE_MUSCLE_TARGETS[n]);
-  return sibling ? EXERCISE_MUSCLE_TARGETS[sibling] : { view: "anterior", muscles: [] };
+  // Swap-only exercises aren't mapped; another version trains the same muscle.
+  const mapped = getMovement(exerciseName)?.versions.find((v) => EXERCISE_MUSCLE_TARGETS[v.name]);
+  return mapped ? EXERCISE_MUSCLE_TARGETS[mapped.name] : { view: "anterior", muscles: [] };
 }
